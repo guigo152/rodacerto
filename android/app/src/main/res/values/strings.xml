@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">RodaCerto</string>
+    <string name="title_activity_main">RodaCerto</string>
+    <string name="package_name">br.com.rodacerto.app</string>
+    <string name="custom_url_scheme">br.com.rodacerto.app</string>
+</resources>

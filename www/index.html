@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2a323d">
+<title>Roda Certo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+/* Layout: painel de motorista — entradas à esquerda, resultado fixo à direita; no celular o resultado vem primeiro */
+:root{
+  --bg:#eef0f2; --panel:#ffffff; --ink:#1b2430; --muted:#5d6877; --line:#d6dbe1;
+  --accent:#e0a100; --accent-ink:#1b2430; --good:#1f8a4c; --warn:#b97800; --bad:#c2392b;
+  --road:#2a323d;
+  --display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
+  --body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#12161b; --panel:#1b2128; --ink:#e8ecf0; --muted:#9aa5b2; --line:#2e3640;
+  --accent:#f2b51d; --accent-ink:#12161b; --good:#3fbf74; --warn:#f2b51d; --bad:#ef6b5b; --road:#0c0f13; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12161b; --panel:#1b2128; --ink:#e8ecf0; --muted:#9aa5b2; --line:#2e3640;
+  --accent:#f2b51d; --accent-ink:#12161b; --good:#3fbf74; --warn:#f2b51d; --bad:#ef6b5b; --road:#0c0f13; color-scheme:dark}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45}
+[hidden]{display:none!important}
+header{background:var(--road);color:#f4f6f8;padding-block:calc(18px + env(safe-area-inset-top,0px)) 0;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.hwrap{max-width:1100px;margin:0 auto;display:flex;flex-direction:column;gap:4px}
+h1{font-family:var(--display);font-size:34px;letter-spacing:.5px;margin:0;line-height:1}
+h1 span{color:#f2b51d}
+header p{margin:0;color:#b8c2cc;max-width:60ch}
+.lane{height:6px;margin-top:16px;background:repeating-linear-gradient(90deg,#f2b51d 0 28px,transparent 28px 52px)}
+main{max-width:1100px;margin:0 auto;padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);gap:20px;align-items:start}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.res{position:sticky;top:12px}
+@media (max-width:820px){main{grid-template-columns:minmax(0,1fr)}.res{position:static;order:-1}}
+section.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+h2{font-family:var(--display);font-size:21px;margin:0 0 4px;letter-spacing:.3px;text-wrap:balance}
+.hint{color:var(--muted);font-size:13px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--muted)}
+.inp{display:flex;align-items:center;border:1px solid var(--line);border-radius:7px;background:var(--bg);overflow:hidden}
+.inp:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 35%,transparent)}
+.inp span{padding:0 8px;color:var(--muted);font-size:13px;font-weight:500;white-space:nowrap}
+input,select{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font:inherit;font-size:16px;font-weight:500;padding:9px 8px;font-variant-numeric:tabular-nums;outline:none}
+select{border:1px solid var(--line);border-radius:7px;background:var(--bg)}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.seg button{font:inherit;font-weight:600;font-size:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:7px 14px;border-radius:999px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.seg button:focus-visible,.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.big{font-family:var(--display);font-size:46px;line-height:1;font-variant-numeric:tabular-nums}
+.big.neg{color:var(--bad)}.big.pos{color:var(--good)}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.kpi{border-top:1px solid var(--line);padding-top:8px}
+.kpi b{display:block;font-family:var(--display);font-size:24px;font-variant-numeric:tabular-nums}
+.kpi small{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.6px}
+.bars{display:flex;flex-direction:column;gap:7px;margin-top:6px}
+.bar{display:grid;grid-template-columns:96px minmax(0,1fr) 78px;gap:8px;align-items:center;font-size:13px}
+.track{height:10px;background:var(--bg);border-radius:5px;overflow:hidden}
+.fill{height:100%;background:var(--accent);border-radius:5px}
+.bar .v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.note{font-size:13px;color:var(--muted);margin:10px 0 0}
+.oil{height:14px;background:var(--bg);border-radius:7px;overflow:hidden;margin:8px 0 6px}
+.oil div{height:100%}
+.verdict{display:inline-block;font-weight:700;font-size:13px;padding:4px 10px;border-radius:999px;letter-spacing:.4px;text-transform:uppercase}
+.v-good{background:color-mix(in srgb,var(--good) 18%,transparent);color:var(--good)}
+.v-warn{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn)}
+.v-bad{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+.tag{font-size:12px;background:var(--accent);color:var(--accent-ink);padding:2px 8px;border-radius:4px;font-weight:700;align-self:flex-start}
+.btn{font:inherit;font-size:13px;font-weight:600;background:none;border:1px solid var(--line);color:var(--muted);padding:6px 12px;border-radius:7px;cursor:pointer}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+@media (prefers-reduced-motion:no-preference){.fill,.oil div{transition:width .3s}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="hwrap">
+    <h1>Roda<span>Certo</span></h1>
+    <p>Descubra quanto você realmente lucra no aplicativo depois de combustível, óleo, pneus e o desgaste do carro.</p>
+  </div>
+  <div class="lane"></div>
+</header>
+
+<main>
+  <div class="col">
+    <section class="card">
+      <div class="row"><h2>Seu período de trabalho</h2><span class="tag" id="exTag">Valores de exemplo</span></div>
+      <p class="hint">Preencha com os números do app. Os dados ficam salvos só neste aparelho.</p>
+      <div class="seg" role="group" aria-label="Período">
+        <button type="button" data-p="dia">Dia</button>
+        <button type="button" data-p="semana" aria-pressed="true">Semana</button>
+        <button type="button" data-p="mes">Mês</button>
+      </div>
+      <div class="grid">
+        <label>Ganhos no app<div class="inp"><span>R$</span><input id="ganhos" type="number" inputmode="decimal" step="any"></div></label>
+        <label>Km rodados (total)<div class="inp"><input id="km" type="number" inputmode="decimal" step="any"><span>km</span></div></label>
+        <label>Nº de corridas<div class="inp"><input id="corridas" type="number" inputmode="numeric" step="1"></div></label>
+        <label>Horas trabalhadas<div class="inp"><input id="horas" type="number" inputmode="decimal" step="any"><span>h</span></div></label>
+      </div>
+      <p class="note">Conte o km total do hodômetro, incluindo o trajeto vazio até o passageiro.</p>
+    </section>
+
+    <section class="card">
+      <h2>Seu carro</h2>
+      <p class="hint">Escolha o carro para puxar o valor da Tabela FIPE e o consumo oficial do Inmetro, quando houver.</p>
+      <div class="grid">
+        <label>Marca<select id="fMarca"><option value="">Carregando…</option></select></label>
+        <label>Modelo<select id="fModelo" disabled><option value="">Escolha a marca</option></select></label>
+        <label>Ano<select id="fAno" disabled><option value="">Escolha o modelo</option></select></label>
+      </div>
+      <p class="note" id="fTxt"></p>
+    </section>
+
+    <section class="card">
+      <h2>Combustível</h2>
+      <p class="hint">Use a média real do painel ou faça o teste do tanque cheio.</p>
+      <div class="grid">
+        <label>Abastece com<select id="comb"><option value="g">Gasolina</option><option value="e">Etanol</option></select></label>
+        <label>Consumo médio<div class="inp"><input id="kml" type="number" inputmode="decimal" step="any"><span>km/l</span></div></label>
+        <label>Preço do litro<div class="inp"><span>R$</span><input id="litro" type="number" inputmode="decimal" step="any"></div></label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Desgaste e manutenção</h2>
+      <p class="hint">Cada km rodado gasta um pedaço do óleo, dos pneus e do valor do carro.</p>
+      <div class="grid">
+        <label>Troca de óleo + filtro<div class="inp"><span>R$</span><input id="oleoP" type="number" inputmode="decimal" step="any"></div></label>
+        <label>Trocar a cada<div class="inp"><input id="oleoI" type="number" inputmode="numeric" step="any"><span>km</span></div></label>
+        <label>Jogo de 4 pneus<div class="inp"><span>R$</span><input id="pneuP" type="number" inputmode="decimal" step="any"></div></label>
+        <label>Pneus duram<div class="inp"><input id="pneuD" type="number" inputmode="numeric" step="any"><span>km</span></div></label>
+        <label>Outras manutenções<div class="inp"><span>R$</span><input id="manut" type="number" inputmode="decimal" step="any"><span>/km</span></div></label>
+        <label>Valor do carro (FIPE)<div class="inp"><span>R$</span><input id="carro" type="number" inputmode="decimal" step="any"></div></label>
+        <label>Desvaloriza por ano<div class="inp"><input id="depr" type="number" inputmode="decimal" step="any"><span>%</span></div></label>
+        <label>Km rodados por ano<div class="inp"><input id="kmAno" type="number" inputmode="numeric" step="any"><span>km</span></div></label>
+      </div>
+      <p class="note">Outras manutenções cobre freios, suspensão, alinhamento e revisões. R$ 0,10 por km é um ponto de partida comum para carros populares.</p>
+    </section>
+
+    <section class="card">
+      <h2>Custos fixos do mês</h2>
+      <p class="hint">Seguro, IPVA dividido em 12, licenciamento, parcela ou aluguel do carro, plano de celular.</p>
+      <div class="grid">
+        <label>Total fixo mensal<div class="inp"><span>R$</span><input id="fixo" type="number" inputmode="decimal" step="any"></div></label>
+        <label>Dias trabalhados no mês<div class="inp"><input id="diasMes" type="number" inputmode="numeric" step="1"><span>dias</span></div></label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Próxima troca de óleo</h2>
+      <div class="grid">
+        <label>Km atual do painel<div class="inp"><input id="hodo" type="number" inputmode="numeric" step="any"><span>km</span></div></label>
+        <label>Km na última troca<div class="inp"><input id="ultTroca" type="number" inputmode="numeric" step="any"><span>km</span></div></label>
+      </div>
+      <div class="oil" aria-hidden="true"><div id="oilFill"></div></div>
+      <p class="note" id="oilTxt" style="margin-top:0"></p>
+    </section>
+  </div>
+
+  <div class="col res">
+    <section class="card" aria-live="polite">
+      <div class="kpi" style="border:0;padding:0;margin-bottom:6px"><small id="perLbl">Lucro real na semana</small></div>
+      <div class="big" id="lucro">—</div>
+      <p class="note" id="mesProj"></p>
+      <div class="kpis">
+        <div class="kpi"><small>Lucro por hora</small><b id="porHora">—</b></div>
+        <div class="kpi"><small>Lucro por corrida</small><b id="porCorrida">—</b></div>
+        <div class="kpi"><small>Ganho por km</small><b id="ganhoKm">—</b></div>
+        <div class="kpi"><small>Custo por km</small><b id="custoKm">—</b></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Para onde vai o dinheiro</h2>
+      <div class="bars" id="bars"></div>
+      <p class="note" id="share"></p>
+    </section>
+
+    <section class="card">
+      <h2>Seu valor de corte</h2>
+      <p class="hint">O app mostra quanto a corrida paga por km. Este é o número que você compara com ele.</p>
+      <div class="kpis" style="margin-top:0">
+        <div class="kpi"><small>Empata em</small><b id="empate">—</b></div>
+        <div class="kpi"><small>Aceite a partir de</small><b id="corte" style="color:var(--good)">—</b></div>
+      </div>
+      <div class="grid" style="margin-top:12px">
+        <label>Lucro que você quer por km<div class="inp"><span>R$</span><input id="lucroKm" type="number" inputmode="decimal" step="any"><span>/km</span></div></label>
+      </div>
+      <p class="note" id="corteTxt"></p>
+    </section>
+
+    <div class="row"><button class="btn" id="reset" type="button">Voltar aos valores de exemplo</button></div>
+  </div>
+</main>
+
+<script>
+const EX={ganhos:1450,km:1100,corridas:72,horas:44,kml:11.5,litro:6.29,oleoP:220,oleoI:10000,pneuP:1600,pneuD:40000,manut:0.10,carro:55000,depr:10,kmAno:50000,fixo:650,diasMes:24,hodo:87400,ultTroca:80200,lucroKm:0.8,comb:'g'};
+const ids=Object.keys(EX);
+const $=id=>document.getElementById(id);
+let period='semana';
+const brl=v=>isFinite(v)?v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'—';
+const n=id=>{const v=parseFloat($(id).value);return isFinite(v)?v:0};
+
+function load(){let s=null;try{s=JSON.parse(localStorage.getItem('rodacerto')||'null')}catch(e){}
+  const src=s&&s.v?s.v:EX; ids.forEach(k=>{$(k).value=src[k]??EX[k]}); if(s&&s.p)period=s.p; $('exTag').hidden=!!(s&&s.edited);}
+function save(edited){try{localStorage.setItem('rodacerto',JSON.stringify({v:Object.fromEntries(ids.map(k=>[k,$(k).value])),p:period,edited}))}catch(e){}}
+
+function perKm(){
+  const kml=n('kml'),comb=kml>0?n('litro')/kml:0;
+  const oleo=n('oleoI')>0?n('oleoP')/n('oleoI'):0;
+  const pneu=n('pneuD')>0?n('pneuP')/n('pneuD'):0;
+  const dep=n('kmAno')>0?n('carro')*n('depr')/100/n('kmAno'):0;
+  return {comb,oleo,pneu,manut:n('manut'),dep};
+}
+
+function calc(){
+  document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===period));
+  const km=n('km'),g=n('ganhos'),pk=perKm();
+  const diasMes=Math.max(1,n('diasMes'));
+  const fator={dia:1/diasMes,semana:1/4.33,mes:1}[period];
+  const multMes={dia:diasMes,semana:4.33,mes:1}[period];
+  const c={'Combustível':pk.comb*km,'Desvalorização':pk.dep*km,'Fixos':n('fixo')*fator,'Manutenção':pk.manut*km,'Pneus':pk.pneu*km,'Óleo':pk.oleo*km};
+  const total=Object.values(c).reduce((a,b)=>a+b,0);
+  const lucro=g-total;
+  $('perLbl').textContent='Lucro real '+{dia:'no dia',semana:'na semana',mes:'no mês'}[period];
+  const L=$('lucro');L.textContent=brl(lucro);L.className='big '+(lucro<0?'neg':'pos');
+  $('mesProj').textContent=period==='mes'?`De ${brl(g)} que entraram, ${brl(total)} foram para o carro.`:`No ritmo atual: cerca de ${brl(lucro*multMes)} por mês. De ${brl(g)} que entraram, ${brl(total)} foram para o carro.`;
+  $('porHora').textContent=n('horas')>0?brl(lucro/n('horas')):'—';
+  $('porCorrida').textContent=n('corridas')>0?brl(lucro/n('corridas')):'—';
+  $('ganhoKm').textContent=km>0?brl(g/km):'—';
+  $('custoKm').textContent=km>0?brl(total/km):'—';
+  const max=Math.max(...Object.values(c),1);
+  $('bars').innerHTML=Object.entries(c).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="bar"><span>${k}</span><div class="track"><div class="fill" style="width:${(v/max*100).toFixed(1)}%"></div></div><span class="v">${brl(v)}</span></div>`).join('');
+  const sem=pk.dep*km+pk.pneu*km+pk.oleo*km+pk.manut*km;
+  $('share').textContent=g>0?`Os custos levam ${Math.round(total/g*100)}% do que você ganha. ${brl(sem)} disso é desgaste que não aparece no dia, mas chega na hora de trocar pneu, óleo ou vender o carro. Vale guardar esse valor separado.`:'';
+
+  // óleo
+  const intv=n('oleoI'),rod=n('hodo')-n('ultTroca'),falta=intv-rod,pct=intv>0?Math.min(100,Math.max(0,rod/intv*100)):0;
+  const f=$('oilFill');f.style.width=pct+'%';f.style.background=pct>=100?'var(--bad)':pct>=85?'var(--warn)':'var(--good)';
+  const kmDia=km*multMes/diasMes;
+  if(intv<=0){$('oilTxt').textContent='';}
+  else if(falta<=0){$('oilTxt').textContent=`Troca atrasada em ${Math.round(-falta).toLocaleString('pt-BR')} km. Óleo velho aumenta o desgaste do motor.`;}
+  else{const dias=kmDia>0?Math.round(falta/kmDia):null;$('oilTxt').textContent=`Faltam ${Math.round(falta).toLocaleString('pt-BR')} km`+(dias!==null?`, cerca de ${dias} dias de trabalho no seu ritmo.`:'.');}
+
+  // valor de corte
+  const tkm=km>0?total/km:0;
+  $('empate').textContent=km>0?brl(tkm):'—';
+  $('corte').textContent=km>0?brl(tkm+n('lucroKm')):'—';
+  $('corteTxt').textContent=km>0?`Cada km custa ${brl(tkm)} ao seu carro. Abaixo disso você paga para trabalhar. Some o trajeto até o passageiro aos km da corrida antes de comparar, porque esse trecho também gasta.`:'';
+}
+
+document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{period=b.dataset.p;save(!$('exTag').hidden?false:true);calc()}));
+document.addEventListener('input',e=>{if(ids.includes(e.target.id)){$('exTag').hidden=true;save(true)}calc()});
+$('reset').addEventListener('click',()=>{ids.forEach(k=>$(k).value=EX[k]);period='semana';$('exTag').hidden=false;save(false);calc()});
+load();calc();
+
+/* ---------- Seu carro: Tabela FIPE + consumo Inmetro ---------- */
+// Consumo Inmetro (PBE Veicular, modelos 2026), gasolina, km/l. Ordem importa: nomes mais específicos primeiro.
+const INMETRO=[
+  {k:'ONIX PLUS',n:'Chevrolet Onix Plus',c:13.9,e:17.1},
+  {k:'ONIX',n:'Chevrolet Onix',c:13.7,e:17.7},
+  {k:'KWID',n:'Renault Kwid',c:14.6,e:15.5,etc:10.8},
+  {k:'MOBI',n:'Fiat Mobi',c:14.0,e:15.1},
+  {k:'CRONOS',n:'Fiat Cronos',c:null,e:15.9},
+  {k:'HB20S',n:'Hyundai HB20S',c:13.4,e:15.4},
+  {k:'HB20',n:'Hyundai HB20',c:13.3,e:15.4},
+  {k:'POLO TRACK',n:'VW Polo Track',c:13.5,e:15.7},
+  {k:'208',n:'Peugeot 208',c:13.6,e:15.3},
+  {k:'VIRTUS',n:'VW Virtus',c:13.2,e:15.8}
+];
+const FIPE='https://parallelum.com.br/fipe/api/v1/carros';
+const fm=$('fMarca'),fmo=$('fModelo'),fa=$('fAno'),ft=$('fTxt');
+const fmt=v=>v.toLocaleString('pt-BR',{maximumFractionDigits:1});
+let carSaved={};try{carSaved=JSON.parse(localStorage.getItem('rodacerto_carro')||'{}')}catch(e){}
+const saveCar=()=>{try{localStorage.setItem('rodacerto_carro',JSON.stringify({m:fm.value,mo:fmo.value,a:fa.value}))}catch(e){}};
+async function get(url){const r=await fetch(url);if(!r.ok)throw new Error(r.status);return r.json();}
+function fill(sel,list,ph){sel.innerHTML=`<option value="">${ph}</option>`+list.map(o=>`<option value="${o.codigo}">${o.nome}</option>`).join('');sel.disabled=false;}
+function offline(){ft.textContent='Não foi possível consultar a Tabela FIPE. Verifique a internet e abra o app de novo. Os demais campos funcionam normalmente.';}
+
+async function loadMarcas(){
+  try{fill(fm,await get(FIPE+'/marcas'),'Escolha a marca');
+    if(carSaved.m){fm.value=carSaved.m;await loadModelos(true);}}
+  catch(e){fm.innerHTML='<option value="">Sem conexão</option>';offline();}
+}
+async function loadModelos(restore){
+  fmo.disabled=fa.disabled=true;fa.innerHTML='<option value="">Escolha o modelo</option>';
+  if(!fm.value){fmo.innerHTML='<option value="">Escolha a marca</option>';return;}
+  fmo.innerHTML='<option value="">Carregando…</option>';
+  try{const d=await get(`${FIPE}/marcas/${fm.value}/modelos`);fill(fmo,d.modelos,'Escolha o modelo');
+    if(restore&&carSaved.mo){fmo.value=carSaved.mo;await loadAnos(true);}}
+  catch(e){offline();}
+}
+async function loadAnos(restore){
+  fa.disabled=true;
+  if(!fmo.value){fa.innerHTML='<option value="">Escolha o modelo</option>';return;}
+  fa.innerHTML='<option value="">Carregando…</option>';
+  try{fill(fa,await get(`${FIPE}/marcas/${fm.value}/modelos/${fmo.value}/anos`),'Escolha o ano');
+    if(restore&&carSaved.a){fa.value=carSaved.a;await loadValor(false);}}
+  catch(e){offline();}
+}
+function consumoTxt(apply){
+  const nome=(fmo.options[fmo.selectedIndex]||{}).text||'';
+  const up=nome.toUpperCase(),m=INMETRO.find(x=>up.includes(x.k));
+  if(!m)return 'Ainda não temos o consumo oficial deste modelo. Use a média do painel do carro.';
+  const eta=$('comb').value==='e',fac=eta?0.7:1;
+  if(m.c===null)return `Inmetro (${m.n}): ${fmt(m.e*fac)} km/l na estrada${eta?' (estimado para etanol)':''}. Na cidade fica abaixo disso; use a média do painel.`;
+  const city=eta&&m.etc?m.etc:m.c*fac;
+  if(apply){$('kml').value=+city.toFixed(1);$('exTag').hidden=true;save(true);calc();}
+  return `Consumo Inmetro (${m.n}, modelo 2026): ${fmt(city)} km/l na cidade${eta&&!m.etc?', estimado para etanol (70% da gasolina)':''}. Preenchemos o campo de consumo. Rodando no app, o real costuma ser menor: ajuste com a média do seu painel.`;
+}
+async function loadValor(apply){
+  if(!fa.value)return;
+  try{const d=await get(`${FIPE}/marcas/${fm.value}/modelos/${fmo.value}/anos/${fa.value}`);
+    const v=parseFloat(String(d.Valor).replace(/[^\d,]/g,'').replace(',','.'));
+    if(apply&&isFinite(v)){$('carro').value=Math.round(v);$('exTag').hidden=true;save(true);calc();}
+    ft.textContent=`FIPE ${d.MesReferencia?.trim()||''}: ${d.Valor}. `+consumoTxt(apply);
+  }catch(e){offline();}
+}
+fm.addEventListener('change',()=>{saveCar();loadModelos(false)});
+fmo.addEventListener('change',()=>{saveCar();loadAnos(false)});
+fa.addEventListener('change',()=>{saveCar();loadValor(true)});
+$('comb').addEventListener('change',()=>{if(fa.value)ft.textContent=ft.textContent.split('. ')[0]+'. '+consumoTxt(true);});
+loadMarcas();
+</script>
+
+</body>
+</html>

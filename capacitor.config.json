@@ -1,0 +1,6 @@
+{
+  "appId": "br.com.rodacerto.app",
+  "appName": "RodaCerto",
+  "webDir": "www",
+  "plugins": { "CapacitorHttp": { "enabled": true } }
+}
