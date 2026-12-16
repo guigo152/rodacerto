@@ -9,10 +9,11 @@ Não precisa de build: são arquivos estáticos (HTML, CSS e JS).
 1. Crie uma conta em https://supabase.com e um projeto novo (região São Paulo).
 2. **SQL Editor > New query**: cole o conteúdo de `supabase/schema.sql`,
    troque os dois e-mails no final pelos de vocês e clique em **Run**.
-3. **Authentication > Users > Add user > Create new user**: crie o usuário do
-   Guilherme e o da Flávia (e-mail + senha, marque *Auto Confirm User*).
-4. **Authentication > Sign In / Providers**: desative *Allow new users to sign up*
-   (assim ninguém mais consegue criar conta).
+3. **Authentication > Sign In / Providers > Email**: deixe *Allow new users to sign up*
+   ligado e *Confirm email* desligado. Cada um cria a própria senha no app, em
+   **"Primeiro acesso: criar senha"**. Quem não está em `membros` até consegue
+   criar conta, mas não vê nem grava nada.
+4. (Opcional) Depois que os dois criarem a senha, desligue *Allow new users to sign up*.
 5. **Project Settings > API** (ou *API Keys*): copie a *Project URL* e a chave
    *anon* / *publishable* e cole em `config.js`:
 
@@ -57,7 +58,8 @@ Precisa ser HTTPS (todos acima são) para instalar e usar o microfone.
 
 1. Abra o endereço publicado no **Safari**.
 2. Toque em **Compartilhar** (quadrado com seta) > **Adicionar à Tela de Início** > **Adicionar**.
-3. Abra pelo ícone "Gastos", entre com seu e-mail e senha e escolha quem usa o celular.
+3. Abra pelo ícone "Gastos". Na primeira vez toque em **Primeiro acesso: criar senha**,
+   use o seu e-mail e escolha uma senha. Depois escolha quem usa o celular.
 
 O que um lança aparece no celular do outro na hora (ou ao abrir o app).
 

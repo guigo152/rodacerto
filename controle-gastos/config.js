@@ -3,6 +3,6 @@
 // vem do login e das regras (RLS) criadas pelo arquivo supabase/schema.sql.
 // Deixe vazio para testar em "modo local" (dados só no aparelho, sem compartilhar).
 window.APP_CONFIG = {
-  supabaseUrl: '',
-  supabaseAnonKey: '',
+  supabaseUrl: 'https://guctnpmsmazhewmvqiqo.supabase.co',
+  supabaseAnonKey: 'sb_publishable_Ig1iK9YMdqVvYvEKzxbqKg_NgiBlv2f',
 };
