@@ -1,7 +1,8 @@
 # Controle de Gastos (Guilherme e Flávia)
 
-App web instalável (PWA) para o casal controlar gastos juntos: avulsos,
-parcelados e fixos, com visão em planilha, abas por pessoa e lançamento por voz.
+App web instalável (PWA) de controle de gastos: avulsos, parcelados e fixos,
+com visão em planilha e lançamento por voz. Cada pessoa entra com o próprio
+e-mail e vê **só os próprios lançamentos** (separação garantida no banco).
 Não precisa de build: são arquivos estáticos (HTML, CSS e JS).
 
 ## 1. Criar o banco compartilhado (Supabase, grátis) — uma vez só
@@ -61,15 +62,15 @@ Precisa ser HTTPS (todos acima são) para instalar e usar o microfone.
 3. Abra pelo ícone "Gastos". Na primeira vez toque em **Primeiro acesso: criar senha**,
    use o seu e-mail e escolha uma senha. Depois escolha quem usa o celular.
 
-O que um lança aparece no celular do outro na hora (ou ao abrir o app).
+Cada um vê só o que é seu; o app reconhece a pessoa pelo e-mail do login.
 
 ## Áudio
 
 Toque no microfone e fale, por exemplo:
 - "comprei um tênis de 150 reais, parcelado em 3 vezes no Sicredi"
-- "Netflix 55,90 por mês no Banco do Brasil, casal"
+- "Netflix 55,90 por mês no Banco do Brasil"
 - "geladeira em 10x de 320 reais no Sicredi, estou na parcela 4"
-- "a Flávia gastou 89,50 no mercado ontem no Pix"
+- "gastei 89,50 no mercado ontem no Pix"
 
 O app preenche o formulário para você conferir antes de salvar e avisa o que
 faltou (nunca inventa). Se o reconhecimento de voz não estiver disponível no
@@ -84,8 +85,7 @@ app instalado, toque no campo de texto e use o **microfone do teclado do iPhone*
   mês da quitação (`settled_month`); os meses anteriores ficam no histórico.
   Se o valor total não divide exato, a última parcela absorve os centavos.
 - Fixo conta no mês M se `startMonth <= M` e (`endedMonth` nulo ou `M < endedMonth`).
-- Total do mês = fixos + parcelas + avulsos. Fixos do "Casal" entram no
-  total geral, não nas abas individuais.
+- Total do mês = fixos + parcelas + avulsos (da pessoa logada).
 
 ## Backup
 
