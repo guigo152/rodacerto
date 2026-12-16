@@ -1,13 +1,13 @@
-// Camada de dados: Supabase (cada pessoa vê só os próprios lançamentos) ou, se não estiver
+// Camada de dados: Supabase (cada conta vê só os próprios lançamentos) ou, se não estiver
 // configurado, armazenamento local do aparelho (somente para testar).
 
 const TABLES = { expenses: 'expenses', installments: 'installments', fixedBills: 'fixed_bills' };
 
 const FIELDS = {
-  expenses: ['description', 'amountCents', 'date', 'category', 'person', 'card'],
+  expenses: ['description', 'amountCents', 'date', 'category', 'card'],
   installments: ['description', 'totalCents', 'installmentCents', 'totalInstallments', 'firstMonth',
-    'category', 'person', 'card', 'settled', 'settledMonth'],
-  fixedBills: ['description', 'amountCents', 'category', 'person', 'card', 'dueDay', 'startMonth',
+    'category', 'card', 'settled', 'settledMonth'],
+  fixedBills: ['description', 'amountCents', 'category', 'card', 'dueDay', 'startMonth',
     'endedMonth', 'active', 'paidMonths'],
 };
 
@@ -59,23 +59,45 @@ export class Store {
     if (error) throw new Error(error.message === 'Invalid login credentials' ? 'E-mail ou senha incorretos.' : error.message);
   }
 
-  /** Primeiro acesso: cria a conta (o acesso aos dados depende da tabela "membros"). */
-  async signUp(email, password) {
-    const { data, error } = await this.sb.auth.signUp({ email, password });
+  /** Primeiro acesso: cria a conta já liberada para uso. */
+  async signUp(email, password, name) {
+    const { data, error } = await this.sb.auth.signUp({ email, password, options: { data: { name } } });
     if (error) {
       if (/already registered|already exists/i.test(error.message)) throw new Error('Este e-mail já tem conta. Use "Entrar".');
-      if (/signups? not allowed|disabled/i.test(error.message)) throw new Error('Cadastro fechado. Peça para liberar no Supabase.');
+      if (/signups? not allowed|disabled/i.test(error.message)) throw new Error('Cadastro fechado no momento.');
       if (/at least|weak|password/i.test(error.message)) throw new Error('Senha fraca: use pelo menos 8 caracteres.');
       throw new Error(error.message);
     }
     if (!data.session) throw new Error('Conta criada, mas falta confirmar o e-mail. Abra o link recebido e depois toque em "Entrar".');
   }
 
-  /** Pessoa ligada ao e-mail logado (tabela "membros"). */
-  async getMyPerson() {
-    const { data, error } = await this.sb.from('membros').select('person').maybeSingle();
+  async signInWithGoogle() {
+    const redirectTo = location.origin + location.pathname;
+    const { error } = await this.sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } });
+    if (error) throw new Error(/provider is not enabled|Unsupported provider/i.test(error.message)
+      ? 'Login com Google ainda não foi ativado.' : error.message);
+  }
+
+  /** Perfil da conta logada: { userId, email, name, role, status }. */
+  async getMyProfile() {
+    if (this.mode === 'local') return { userId: 'local', email: '', name: 'Você', role: 'user', status: 'ativo' };
+    const { data: { user } } = await this.sb.auth.getUser();
+    if (!user) return null;
+    const { data, error } = await this.sb.from('profiles').select('*').eq('user_id', user.id).maybeSingle();
     if (error) throw new Error(friendlyError(error));
-    return data ? data.person : null;
+    return data ? rowToItem(data) : null;
+  }
+
+  /** Só para o admin: todas as pessoas cadastradas. */
+  async listProfiles() {
+    const { data, error } = await this.sb.from('profiles').select('*').order('created_at');
+    if (error) throw new Error(friendlyError(error));
+    return data.map(rowToItem);
+  }
+
+  async setProfileStatus(userId, status) {
+    const { error } = await this.sb.from('profiles').update({ status }).eq('user_id', userId);
+    if (error) throw new Error(friendlyError(error));
   }
 
   async signOut() {
@@ -169,7 +191,7 @@ export class Store {
     const parsed = JSON.parse(text);
     let count = 0;
     for (const kind of Object.keys(TABLES)) {
-      for (const item of parsed[kind] || []) { await this.insert(kind, { ...item, person: this.me || item.person }); count++; }
+      for (const item of parsed[kind] || []) { await this.insert(kind, item); count++; }
     }
     return count;
   }
@@ -178,7 +200,7 @@ export class Store {
 function friendlyError(error) {
   const msg = error.message || String(error);
   if (/row-level security|permission denied/i.test(msg)) {
-    return 'Sem permissão. Confira se o seu e-mail está na tabela "membros" do Supabase.';
+    return 'Sem permissão. Sua conta pode estar bloqueada.';
   }
   if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Sem conexão com a internet.';
   return msg;

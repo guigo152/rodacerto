@@ -1,6 +1,6 @@
 // Service worker: abre o app mesmo sem internet (os dados vêm do Supabase quando houver rede).
 // Rede primeiro para os arquivos do app, para que atualizações apareçam logo.
-const CACHE = 'controle-gastos-v2';
+const CACHE = 'controle-gastos-v3';
 const SHELL = [
   './', './index.html', './styles.css', './config.js', './manifest.webmanifest',
   './vendor/supabase.js', './js/app.js', './js/calc.js', './js/parser.js', './js/store.js',
