@@ -39,7 +39,7 @@ function toast(msg, kind = 'ok') {
 
 const store = new Store(window.APP_CONFIG);
 const state = {
-  tab: ['resumo', 'parcelados', 'fixas', 'audio'].includes(localStorage.getItem('cg:tab')) ? localStorage.getItem('cg:tab') : 'resumo',
+  tab: ['resumo', 'parcelados', 'fixas', 'audio', 'admin'].includes(localStorage.getItem('cg:tab')) ? localStorage.getItem('cg:tab') : 'resumo',
   month: currentMonth(),
   search: '',
   me: localStorage.getItem('cg:me'),
@@ -50,79 +50,83 @@ const TABS = [
   { id: 'parcelados', label: 'Parcelados', icon: '⧉' },
   { id: 'fixas', label: 'Fixas', icon: '↻' },
   { id: 'audio', label: 'Áudio', icon: '🎙' },
+  { id: 'admin', label: 'Admin', icon: '★', admin: true },
 ];
 
 const root = document.getElementById('app');
 
 // ---------- Inicialização ----------
 
+let booted = false;
+
 async function boot() {
   root.replaceChildren(h('div', { class: 'center muted' }, 'Carregando…'));
   const user = await store.getUser().catch(() => null);
   if (!user) return renderLogin();
-  if (store.mode === 'supabase') {
-    try { state.me = await store.getMyPerson(); } catch (e) { state.me = null; }
-    if (!state.me) {
-      root.replaceChildren(h('div', { class: 'center' }, h('div', { class: 'card login' },
-        h('h1', {}, 'E-mail sem acesso'),
-        h('p', { class: 'muted' }, `O e-mail ${user.email} não está liberado neste app.`),
-        h('button', { class: 'btn primary block', onclick: boot }, 'Tentar de novo'),
-        h('button', { class: 'btn block', onclick: async () => { await store.signOut(); boot(); } }, 'Sair'))));
-      return;
-    }
-  } else if (!state.me) return renderWhoAmI();
-  store.me = state.me;
+  let profile = null;
+  try { profile = await store.getMyProfile(); } catch (e) { profile = null; }
+  if (!profile || profile.status !== 'ativo') {
+    root.replaceChildren(h('div', { class: 'center' }, h('div', { class: 'card login' },
+      h('h1', {}, profile ? 'Conta bloqueada' : 'Conta não encontrada'),
+      h('p', { class: 'muted' }, profile
+        ? 'Sua conta foi bloqueada pelo administrador. Fale com ele para liberar.'
+        : 'Não consegui carregar a sua conta. Verifique a internet e tente de novo.'),
+      h('button', { class: 'btn primary block', onclick: boot }, 'Tentar de novo'),
+      h('button', { class: 'btn block', onclick: async () => { await store.signOut(); location.reload(); } }, 'Sair'))));
+    return;
+  }
+  state.me = profile;
+  if (state.tab === 'admin' && profile.role !== 'admin') state.tab = 'resumo';
   try {
     await store.load();
   } catch (e) {
     root.replaceChildren(h('div', { class: 'center' },
       h('p', {}, 'Não foi possível carregar os dados.'), h('p', { class: 'muted' }, e.message),
       h('button', { class: 'btn primary', onclick: boot }, 'Tentar de novo'),
-      h('button', { class: 'btn', onclick: async () => { await store.signOut(); boot(); } }, 'Sair')));
+      h('button', { class: 'btn', onclick: async () => { await store.signOut(); location.reload(); } }, 'Sair')));
     return;
   }
-  store.subscribe();
+  if (!booted) { booted = true; store.subscribe(); store.onChange(() => renderContent()); }
   renderShell();
-  store.onChange(() => renderContent());
 }
 
 function renderLogin(mode = 'login') {
   const signup = mode === 'signup';
   const err = h('p', { class: 'form-error', hidden: true });
+  const name = h('input', { type: 'text', autocomplete: 'given-name', placeholder: 'como quer ser chamado', required: signup, autocapitalize: 'words' });
   const email = h('input', { type: 'email', autocomplete: 'username', placeholder: 'seu e-mail', required: true, autocapitalize: 'off' });
   const pass = h('input', { type: 'password', autocomplete: signup ? 'new-password' : 'current-password', placeholder: signup ? 'crie uma senha (mín. 8)' : 'senha', required: true, minlength: signup ? 8 : null });
-  const label = signup ? 'Criar senha e entrar' : 'Entrar';
+  const label = signup ? 'Criar conta e entrar' : 'Entrar';
   const btn = h('button', { class: 'btn primary block', type: 'submit' }, label);
+  const google = h('button', {
+    type: 'button', class: 'btn block google',
+    onclick: async () => {
+      err.hidden = true; google.disabled = true;
+      try { await store.signInWithGoogle(); } catch (e) { err.textContent = e.message; err.hidden = false; google.disabled = false; }
+    },
+  }, h('span', { class: 'g' }, 'G'), 'Entrar com Google');
   const form = h('form', {
     class: 'login card',
     onsubmit: async (ev) => {
       ev.preventDefault();
       btn.disabled = true; btn.textContent = 'Aguarde…'; err.hidden = true;
       try {
-        if (signup) await store.signUp(email.value.trim(), pass.value);
+        if (signup) await store.signUp(email.value.trim(), pass.value, name.value.trim());
         else await store.signIn(email.value.trim(), pass.value);
         boot();
       } catch (e) { err.textContent = e.message; err.hidden = false; btn.disabled = false; btn.textContent = label; }
     },
   },
   h('div', { class: 'logo' }, 'R$'),
-  h('h1', {}, signup ? 'Primeiro acesso' : 'Controle de Gastos'),
-  h('p', { class: 'muted' }, signup
-    ? 'Use o seu e-mail liberado no app e escolha uma senha.'
-    : 'Entre com o seu e-mail e senha.'),
+  h('h1', {}, signup ? 'Criar conta' : 'Controle de Gastos'),
+  h('p', { class: 'muted' }, signup ? 'Seus lançamentos ficam visíveis só para você.' : 'Entre para ver os seus gastos.'),
+  store.mode === 'supabase' ? google : null,
+  store.mode === 'supabase' ? h('div', { class: 'or' }, 'ou com e-mail') : null,
+  signup ? h('label', {}, 'Seu nome', name) : null,
   h('label', {}, 'E-mail', email), h('label', {}, 'Senha', pass), err, btn,
   h('button', { type: 'button', class: 'btn block', onclick: () => renderLogin(signup ? 'login' : 'signup') },
-    signup ? 'Já tenho senha — entrar' : 'Primeiro acesso: criar senha'));
+    signup ? 'Já tenho conta — entrar' : 'Não tenho conta: cadastrar'));
   root.replaceChildren(h('div', { class: 'center' }, form));
-}
-
-function renderWhoAmI() {
-  const choose = (p) => { state.me = p; localStorage.setItem('cg:me', p); boot(); };
-  root.replaceChildren(h('div', { class: 'center' }, h('div', { class: 'card login' },
-    h('h1', {}, 'Quem usa este celular?'),
-    h('p', { class: 'muted' }, 'Modo local (teste): os lançamentos ficam só neste aparelho.'),
-    h('button', { class: 'btn primary block', onclick: () => choose('guilherme') }, 'Guilherme'),
-    h('button', { class: 'btn primary block', onclick: () => choose('flavia') }, 'Flávia'))));
 }
 
 // ---------- Estrutura principal ----------
@@ -134,7 +138,7 @@ function renderShell() {
   });
   const header = h('header', { class: 'topbar' },
     h('div', { class: 'title-row' },
-      h('h1', {}, `Gastos de ${personLabel(state.me)}`),
+      h('h1', {}, `Gastos de ${state.me.name}`),
       store.mode === 'local' ? h('span', { class: 'badge warn' }, 'modo local') : null,
       h('button', { class: 'icon-btn', 'aria-label': 'Ajustes', onclick: openSettings }, '⚙︎')),
     h('div', { class: 'month-nav' },
@@ -143,7 +147,8 @@ function renderShell() {
       h('button', { class: 'icon-btn', 'aria-label': 'Próximo mês', onclick: () => changeMonth(1) }, '›')),
     h('div', { class: 'search-row', id: 'search-row' }, search));
 
-  const nav = h('nav', { class: 'tabbar' }, TABS.map((t) => h('button', {
+  const tabs = TABS.filter((t) => !t.admin || state.me.role === 'admin');
+  const nav = h('nav', { class: 'tabbar', style: `grid-template-columns: repeat(${tabs.length}, 1fr)` }, tabs.map((t) => h('button', {
     class: 'tab', 'data-tab': t.id,
     onclick: () => { state.tab = t.id; localStorage.setItem('cg:tab', t.id); renderContent(); window.scrollTo(0, 0); },
   }, h('span', { class: 'tab-icon' }, t.icon), h('span', { class: 'tab-label' }, t.label))));
@@ -160,14 +165,15 @@ function renderContent() {
   if (!content) return;
   $('#month-label').textContent = monthLabel(state.month) + (state.month === currentMonth() ? '' : ' ↺');
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === state.tab));
-  $('#search-row').hidden = state.tab === 'audio';
-  $('#fab').hidden = state.tab === 'audio';
+  $('#search-row').hidden = state.tab === 'audio' || state.tab === 'admin';
+  $('#fab').hidden = state.tab === 'audio' || state.tab === 'admin';
   let view;
   switch (state.tab) {
     case 'parcelados': view = installmentsView(); break;
     case 'fixas': view = fixedView(); break;
     case 'audio': view = audioView(); break;
-    default: view = summaryView(state.me);
+    case 'admin': view = adminView(); break;
+    default: view = summaryView(null);
   }
   content.replaceChildren(view);
 }
@@ -270,7 +276,7 @@ function upcomingCard(person, count = 6) {
 function installmentsView() {
   const m = state.month;
   const list = store.data.installments
-    .filter((i) => i.person === state.me && matchesSearch(i));
+    .filter(matchesSearch);
   const order = { ativa: 0, futura: 1, terminada: 2, quitada: 3 };
   const sections = { ativa: [], futura: [], terminada: [], quitada: [] };
   for (const i of list) sections[installmentStatus(i, m)].push(i);
@@ -334,7 +340,7 @@ function installmentCard(i, m) {
 
 function fixedView() {
   const m = state.month;
-  const list = store.data.fixedBills.filter((f) => f.person === state.me && matchesSearch(f));
+  const list = store.data.fixedBills.filter(matchesSearch);
   const active = list.filter((f) => fixedInMonth(f, m))
     .sort((a, b) => (a.dueDay || 99) - (b.dueDay || 99) || a.description.localeCompare(b.description));
   const others = list.filter((f) => !fixedInMonth(f, m));
@@ -404,7 +410,7 @@ function audioView() {
     const text = textarea.value.trim();
     if (!text) { toast('Fale ou digite uma frase primeiro.', 'error'); return; }
     audioState.text = text;
-    audioState.parsed = parsePhrase(text, { me: state.me });
+    audioState.parsed = parsePhrase(text, { me: 'eu' });
     renderAudioResult(resultBox);
   };
 
@@ -607,7 +613,7 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
     onsubmit: async (ev) => {
       ev.preventDefault();
       const v = get.values();
-      const item = { description: desc.value.trim(), category: cat.value || null, person: existing ? existing.person : state.me, card: card.dataset.value || null, ...v };
+      const item = { description: desc.value.trim(), category: cat.value || null, card: card.dataset.value || null, ...v };
       const problems = [];
       if (!item.description) problems.push('descrição');
       if (kind === 'installments') {
@@ -723,6 +729,46 @@ function openEdit(kind, item) {
     h('div', { class: 'sheet-actions' }, actions));
 }
 
+// ---------- Admin ----------
+
+let adminCache = null;
+
+function adminView() {
+  const wrap = h('div', { class: 'view' });
+  const list = h('section', { class: 'card' }, h('p', { class: 'muted' }, 'Carregando pessoas…'));
+  wrap.append(h('section', { class: 'card' },
+    h('h2', {}, 'Administração'),
+    h('p', { class: 'muted small' }, 'Qualquer pessoa com o link pode criar conta e já usar. Cada um vê só os próprios gastos — nem o administrador vê os gastos dos outros. Aqui você pode bloquear ou liberar o acesso.'),
+    h('p', { class: 'small' }, 'Link para convidar: ', h('strong', {}, location.origin + location.pathname))),
+  list);
+  const draw = (people) => {
+    const active = people.filter((p) => p.status === 'ativo').length;
+    list.replaceChildren(h('h2', {}, 'Pessoas cadastradas ', h('span', { class: 'count' }, `(${people.length} · ${active} ativas)`)),
+      ...people.map((p) => {
+        const isMe = p.userId === state.me.userId;
+        const blocked = p.status === 'bloqueado';
+        return h('div', { class: `item ${blocked ? 'dim' : ''}` },
+          h('div', { class: 'item-head' }, h('strong', {}, p.name || '(sem nome)'),
+            h('span', { class: `pill ${blocked ? '' : 'ok'}` }, p.role === 'admin' ? 'admin' : blocked ? 'bloqueado' : 'ativo')),
+          h('div', { class: 'sub' }, `${p.email || ''} · desde ${new Date(p.createdAt).toLocaleDateString('pt-BR')}`),
+          isMe ? null : h('div', { class: 'row-actions' },
+            h('button', {
+              class: `btn small ${blocked ? 'ok' : 'danger'}`,
+              onclick: async () => {
+                const next = blocked ? 'ativo' : 'bloqueado';
+                if (!blocked && !confirm(`Bloquear ${p.name || p.email}? A pessoa perde o acesso ao app (os dados dela ficam guardados).`)) return;
+                try { await store.setProfileStatus(p.userId, next); adminCache = null; renderContent(); toast(blocked ? 'Acesso liberado.' : 'Pessoa bloqueada.'); }
+                catch (e) { toast(e.message, 'error'); }
+              },
+            }, blocked ? 'Liberar acesso' : 'Bloquear')));
+      }));
+  };
+  if (adminCache) draw(adminCache);
+  store.listProfiles().then((people) => { adminCache = people; draw(people); })
+    .catch((e) => list.replaceChildren(h('p', { class: 'form-error' }, e.message)));
+  return wrap;
+}
+
 // ---------- Ajustes ----------
 
 function openSettings() {
@@ -740,7 +786,7 @@ function openSettings() {
     h('p', { class: 'muted small' }, store.mode === 'local'
       ? 'Modo local: os dados ficam só neste aparelho e NÃO são compartilhados. Configure o Supabase (veja o LEIAME) para usar a dois.'
       : 'Seus dados ficam salvos na nuvem (Supabase). Só você vê os seus lançamentos.'),
-    h('p', {}, 'Conta de: ', h('strong', {}, personLabel(state.me))),
+    h('p', {}, 'Conta: ', h('strong', {}, state.me.name), state.me.email ? ` (${state.me.email})` : '', state.me.role === 'admin' ? ' · administrador' : ''),
     h('div', { class: 'sheet-actions' },
       h('button', {
         class: 'btn',

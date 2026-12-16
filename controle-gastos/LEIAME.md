@@ -1,35 +1,38 @@
 # Controle de Gastos (Guilherme e Flávia)
 
 App web instalável (PWA) de controle de gastos: avulsos, parcelados e fixos,
-com visão em planilha e lançamento por voz. Cada pessoa entra com o próprio
-e-mail e vê **só os próprios lançamentos** (separação garantida no banco).
+com visão em planilha e lançamento por voz.
+
+- Qualquer pessoa com o link cria a conta (e-mail e senha, ou Google) e já usa.
+- Cada conta vê **só os próprios lançamentos** (garantido no banco).
+- O administrador tem a aba **Admin**: vê quem se cadastrou e pode bloquear ou
+  liberar o acesso. Ele não vê os gastos dos outros.
 Não precisa de build: são arquivos estáticos (HTML, CSS e JS).
 
-## 1. Criar o banco compartilhado (Supabase, grátis) — uma vez só
+## 1. Criar o banco (Supabase, grátis) — uma vez só
 
-1. Crie uma conta em https://supabase.com e um projeto novo (região São Paulo).
-2. **SQL Editor > New query**: cole o conteúdo de `supabase/schema.sql`,
-   troque os dois e-mails no final pelos de vocês e clique em **Run**.
+1. Crie uma conta em https://supabase.com e um projeto novo.
+2. **SQL Editor > New query**: cole o conteúdo de `supabase/schema.sql` e clique em **Run**.
 3. **Authentication > Sign In / Providers > Email**: deixe *Allow new users to sign up*
-   ligado e *Confirm email* desligado. Cada um cria a própria senha no app, em
-   **"Primeiro acesso: criar senha"**. Quem não está em `membros` até consegue
-   criar conta, mas não vê nem grava nada.
-4. (Opcional) Depois que os dois criarem a senha, desligue *Allow new users to sign up*.
-5. **Project Settings > API** (ou *API Keys*): copie a *Project URL* e a chave
-   *anon* / *publishable* e cole em `config.js`:
+   ligado e *Confirm email* desligado.
+4. **Authentication > URL Configuration**: em *Site URL* e *Redirect URLs* coloque o
+   endereço publicado do app (ex.: `https://guigo152.github.io/rodacerto/`).
+5. **Project Settings > API Keys**: copie a *Project URL* e a chave *publishable*
+   (ou *anon*) para o `config.js`. Essa chave é pública por natureza; quem
+   protege os dados é o login e as regras (RLS).
+6. Crie a sua conta pelo app e rode no SQL Editor (com o seu e-mail):
+   `update public.profiles set role = 'admin' where email = 'seu-email';`
 
-   ```js
-   window.APP_CONFIG = {
-     supabaseUrl: 'https://xxxx.supabase.co',
-     supabaseAnonKey: 'eyJ...ou sb_publishable_...',
-   };
-   ```
+### Login com Google (opcional)
 
-   Essa chave é pública por natureza; quem protege os dados é o login e as
-   regras (RLS): só os e-mails da tabela `membros` leem e gravam.
-
-Sem `config.js` preenchido o app roda em **modo local** (dados só no aparelho,
-sem compartilhar) — bom apenas para testar.
+1. Em https://console.cloud.google.com crie um projeto e, em
+   **APIs e serviços > Tela de consentimento OAuth**, configure o app como *Externo*
+   (nome do app e e-mail de suporte bastam) e publique.
+2. **APIs e serviços > Credenciais > Criar credenciais > ID do cliente OAuth**,
+   tipo **Aplicativo da Web**. Em *URIs de redirecionamento autorizados* coloque
+   `https://SEU-PROJETO.supabase.co/auth/v1/callback`.
+3. Copie o *ID do cliente* e a *Chave secreta do cliente* para o Supabase em
+   **Authentication > Sign In / Providers > Google** e ative.
 
 ## 2. Rodar no computador
 
@@ -59,10 +62,10 @@ Precisa ser HTTPS (todos acima são) para instalar e usar o microfone.
 
 1. Abra o endereço publicado no **Safari**.
 2. Toque em **Compartilhar** (quadrado com seta) > **Adicionar à Tela de Início** > **Adicionar**.
-3. Abra pelo ícone "Gastos". Na primeira vez toque em **Primeiro acesso: criar senha**,
-   use o seu e-mail e escolha uma senha. Depois escolha quem usa o celular.
+3. Abra pelo ícone "Gastos" e entre com o Google ou toque em
+   **Não tenho conta: cadastrar** (nome, e-mail e senha).
 
-Cada um vê só o que é seu; o app reconhece a pessoa pelo e-mail do login.
+Cada um vê só o que é seu.
 
 ## Áudio
 
@@ -85,7 +88,7 @@ app instalado, toque no campo de texto e use o **microfone do teclado do iPhone*
   mês da quitação (`settled_month`); os meses anteriores ficam no histórico.
   Se o valor total não divide exato, a última parcela absorve os centavos.
 - Fixo conta no mês M se `startMonth <= M` e (`endedMonth` nulo ou `M < endedMonth`).
-- Total do mês = fixos + parcelas + avulsos (da pessoa logada).
+- Total do mês = fixos + parcelas + avulsos (da conta logada).
 
 ## Backup
 

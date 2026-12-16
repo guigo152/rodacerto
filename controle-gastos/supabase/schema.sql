@@ -1,95 +1,112 @@
--- Controle de Gastos: estrutura do banco no Supabase.
--- Rode tudo de uma vez em: Supabase > SQL Editor > New query > Run.
--- ANTES de rodar, troque os dois e-mails no final pelos de vocês.
+-- Controle de Gastos: estrutura do banco no Supabase (instalação do zero).
+-- Rode tudo em: Supabase > SQL Editor > New query > Run.
+-- Modelo: qualquer pessoa pode criar conta e já usar; cada conta vê só os
+-- próprios lançamentos; o administrador gerencia as contas (bloquear/liberar)
+-- mas não vê os gastos dos outros.
 
 create extension if not exists pgcrypto;
 
--- Quem pode usar o app e a qual pessoa cada e-mail corresponde
-create table if not exists public.membros (
-  email text primary key,
-  person text check (person in ('guilherme', 'flavia'))
+-- Perfis (um por conta), criados automaticamente no cadastro
+create table if not exists public.profiles (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  email text,
+  name text,
+  role text not null default 'user' check (role in ('admin', 'user')),
+  status text not null default 'ativo' check (status in ('ativo', 'bloqueado')),
+  created_at timestamptz not null default now()
 );
-alter table public.membros enable row level security;
+alter table public.profiles enable row level security;
 
--- Pessoa do usuário logado (null se o e-mail não estiver em "membros")
-create or replace function public.my_person()
-returns text language sql stable security definer set search_path = public as $$
-  select person from public.membros where lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''));
+create or replace function public.is_active() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where user_id = auth.uid() and status = 'ativo');
 $$;
 
-drop policy if exists "eu" on public.membros;
-create policy "eu" on public.membros for select to authenticated
-  using (lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')));
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where user_id = auth.uid() and role = 'admin' and status = 'ativo');
+$$;
+
+drop policy if exists "ver" on public.profiles;
+drop policy if exists "admin altera" on public.profiles;
+create policy "ver" on public.profiles for select to authenticated using (user_id = auth.uid() or public.is_admin());
+-- o admin altera os outros (nunca a si mesmo, para não se trancar fora)
+create policy "admin altera" on public.profiles for update to authenticated
+  using (public.is_admin() and user_id <> auth.uid()) with check (public.is_admin() and user_id <> auth.uid());
+
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (user_id, email, name)
+  values (new.id, new.email, coalesce(nullif(new.raw_user_meta_data ->> 'name', ''),
+    nullif(new.raw_user_meta_data ->> 'full_name', ''), split_part(new.email, '@', 1)))
+  on conflict (user_id) do nothing;
+  return new;
+end;
+$$;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users for each row execute function public.handle_new_user();
 
 -- Gastos avulsos
 create table if not exists public.expenses (
   id uuid primary key default gen_random_uuid(),
+  owner uuid not null default auth.uid() references auth.users(id) on delete cascade,
   description text not null check (length(description) between 1 and 200),
   amount_cents integer not null check (amount_cents > 0),
   date date not null,
   category text,
-  person text not null default public.my_person() check (person in ('guilherme', 'flavia')),
   card text not null check (card in ('sicredi', 'amazon', 'bb', 'pix')),
-  created_at timestamptz not null default now(),
-  created_by uuid default auth.uid()
+  created_at timestamptz not null default now()
 );
 
 -- Compras parceladas
 create table if not exists public.installments (
   id uuid primary key default gen_random_uuid(),
+  owner uuid not null default auth.uid() references auth.users(id) on delete cascade,
   description text not null check (length(description) between 1 and 200),
   total_cents integer not null check (total_cents > 0),
   installment_cents integer not null check (installment_cents > 0),
   total_installments integer not null check (total_installments between 1 and 240),
   first_month text not null check (first_month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   category text,
-  person text not null default public.my_person() check (person in ('guilherme', 'flavia')),
   card text not null check (card in ('sicredi', 'amazon', 'bb', 'pix')),
   settled boolean not null default false,
   settled_month text check (settled_month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
-  created_at timestamptz not null default now(),
-  created_by uuid default auth.uid()
+  created_at timestamptz not null default now()
 );
 
 -- Gastos fixos mensais
 create table if not exists public.fixed_bills (
   id uuid primary key default gen_random_uuid(),
+  owner uuid not null default auth.uid() references auth.users(id) on delete cascade,
   description text not null check (length(description) between 1 and 200),
   amount_cents integer not null check (amount_cents > 0),
   category text,
-  person text not null default public.my_person() check (person in ('guilherme', 'flavia')),
   card text not null check (card in ('sicredi', 'amazon', 'bb', 'pix')),
   due_day integer check (due_day between 1 and 31),
   start_month text not null check (start_month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   ended_month text check (ended_month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   active boolean not null default true,
   paid_months text[] not null default '{}',
-  created_at timestamptz not null default now(),
-  created_by uuid default auth.uid()
+  created_at timestamptz not null default now()
 );
 
--- Regras de acesso: cada pessoa só vê e grava os próprios lançamentos
-alter table public.expenses enable row level security;
-alter table public.installments enable row level security;
-alter table public.fixed_bills enable row level security;
-
-drop policy if exists "dono" on public.expenses;
-drop policy if exists "dono" on public.installments;
-drop policy if exists "dono" on public.fixed_bills;
-create policy "dono" on public.expenses for all to authenticated using (person = public.my_person()) with check (person = public.my_person());
-create policy "dono" on public.installments for all to authenticated using (person = public.my_person()) with check (person = public.my_person());
-create policy "dono" on public.fixed_bills for all to authenticated using (person = public.my_person()) with check (person = public.my_person());
-
--- Atualização ao vivo entre os dois celulares
+-- Regras de acesso: cada conta ativa só vê e grava o que é seu
 do $$
+declare t text;
 begin
-  begin alter publication supabase_realtime add table public.expenses; exception when duplicate_object then null; end;
-  begin alter publication supabase_realtime add table public.installments; exception when duplicate_object then null; end;
-  begin alter publication supabase_realtime add table public.fixed_bills; exception when duplicate_object then null; end;
+  foreach t in array array['expenses', 'installments', 'fixed_bills'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists "dono" on public.%I', t);
+    execute format('create policy "dono" on public.%I for all to authenticated using (owner = auth.uid() and public.is_active()) with check (owner = auth.uid() and public.is_active())', t);
+    execute format('create index if not exists %I on public.%I (owner)', t || '_owner_idx', t);
+    begin
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    exception when duplicate_object then null;
+    end;
+  end loop;
 end $$;
 
--- >>> TROQUE PELOS E-MAILS DE VOCÊS <<<
-insert into public.membros (email, person) values
-  ('email-do-guilherme@exemplo.com', 'guilherme'),
-  ('email-da-flavia@exemplo.com', 'flavia')
-on conflict (email) do update set person = excluded.person;
+-- >>> Depois de criar a SUA conta no app, rode esta linha com o seu e-mail
+-- para virar administrador:
+-- update public.profiles set role = 'admin' where email = 'seu-email@exemplo.com';
