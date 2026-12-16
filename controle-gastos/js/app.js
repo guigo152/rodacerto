@@ -32,11 +32,12 @@ function icon(name) {
   const paths = {
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7c1.9 0 3.6-.6 5-1.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
-    dots: '<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>',
+    list: '<circle cx="4.5" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.4" fill="currentColor" stroke="none"/><path d="M9 6h11M9 12h11M9 18h11"/>',
+    grip: '<path d="M5 9h14M5 15h14"/>',
   };
   const span = document.createElement('span');
   span.className = 'svg-icon';
-  span.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="${name === 'dots' ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
+  span.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
   return span;
 }
 
@@ -233,10 +234,10 @@ function renderShell() {
   });
   const header = h('header', { class: 'topbar' },
     h('div', { class: 'title-row' },
+      h('button', { class: 'icon-btn menu-btn', 'aria-label': 'Menu', onclick: openMenu }, icon('list')),
       h('h1', { id: 'section-title' }),
       store.mode === 'local' ? h('span', { class: 'badge warn' }, 'modo local') : null,
-      eye,
-      h('button', { class: 'icon-btn', 'aria-label': 'Menu', onclick: openMenu }, icon('dots'))),
+      eye),
     h('div', { class: 'month-nav', id: 'month-nav' },
       h('button', { class: 'icon-btn', 'aria-label': 'Mês anterior', onclick: () => changeMonth(-1) }, '‹'),
       h('button', { class: 'month-label', id: 'month-label', onclick: () => { state.month = currentMonth(); renderContent(); } }),
@@ -256,20 +257,119 @@ function goTo(id) {
   window.scrollTo(0, 0);
 }
 
-/** Menu de três pontos com todas as seções. */
+// ---------- Menu (ícone de lista, à esquerda) ----------
+
+/** Itens do menu. A ordem é da pessoa: segure um item e arraste. */
+function menuItems() {
+  const all = [
+    ...SECTIONS.filter((x) => !x.admin || state.me.role === 'admin')
+      .map((x) => ({ id: x.id, label: x.label, run: () => goTo(x.id) })),
+    { id: 'salario', label: 'Salário do mês', run: () => { closeSheet(); openSalary(); } },
+    { id: 'conta', label: 'Minha conta e backup', run: () => { closeSheet(); openSettings(); } },
+  ];
+  let saved = [];
+  try { saved = JSON.parse(localStorage.getItem(menuOrderKey()) || '[]'); } catch { saved = []; }
+  const rank = (id) => { const i = saved.indexOf(id); return i < 0 ? 1000 + all.findIndex((x) => x.id === id) : i; };
+  return all.sort((a, b) => rank(a.id) - rank(b.id));
+}
+const menuOrderKey = () => `cg:menu:${state.me.userId || 'local'}`;
+
 function openMenu() {
   closeSheet();
-  const items = SECTIONS.filter((x) => !x.admin || state.me.role === 'admin');
+  const list = h('div', { class: 'menu-list' });
+  for (const x of menuItems()) {
+    list.append(h('button', {
+      class: `menu-item ${state.tab === x.id ? 'on' : ''}`, role: 'menuitem', 'data-id': x.id,
+      onclick: (e) => { if (list.dataset.justDragged) { e.preventDefault(); return; } x.run(); },
+    }, h('span', { class: 'menu-label' }, x.label), h('span', { class: 'grip' }, icon('grip'))));
+  }
+  enableLongPressReorder(list, (ids) => localStorage.setItem(menuOrderKey(), JSON.stringify(ids)));
   const panel = h('div', { class: 'menu-panel', role: 'menu' },
     h('div', { class: 'menu-head' }, h('strong', {}, state.me.name), state.me.email ? h('span', { class: 'muted small' }, state.me.email) : null),
-    items.map((x) => h('button', { class: `menu-item ${state.tab === x.id ? 'on' : ''}`, role: 'menuitem', onclick: () => goTo(x.id) }, x.label)),
-    h('div', { class: 'menu-sep' }),
-    h('button', { class: 'menu-item', role: 'menuitem', onclick: () => { closeSheet(); openSalary(); } }, 'Salário do mês'),
-    h('button', { class: 'menu-item', role: 'menuitem', onclick: () => { closeSheet(); openSettings(); } }, 'Minha conta e backup'),
+    list,
+    h('div', { class: 'menu-hint' }, 'Segure um item e arraste para mudar a ordem'),
     store.mode === 'supabase' ? h('button', { class: 'menu-item danger', role: 'menuitem', onclick: async () => { await store.signOut(); location.reload(); } }, 'Sair') : null);
   const backdrop = h('div', { class: 'backdrop menu-backdrop', id: 'sheet', onclick: (e) => { if (e.target === backdrop) closeSheet(); } }, panel);
   document.body.append(backdrop);
   requestAnimationFrame(() => backdrop.classList.add('show'));
+}
+
+/**
+ * Reordenar como na tela de início do iPhone: segurar ~0,4 s "levanta" o item,
+ * os outros tremem e abrem espaço enquanto ele é arrastado; soltar grava a ordem.
+ */
+function enableLongPressReorder(list, onSave) {
+  const HOLD_MS = 400;
+  let timer = null; let drag = null; let start = null;
+
+  const items = () => [...list.children];
+  const cancelHold = () => { clearTimeout(timer); timer = null; };
+
+  list.addEventListener('contextmenu', (e) => e.preventDefault());
+  list.addEventListener('pointerdown', (e) => {
+    const item = e.target.closest('.menu-item');
+    if (!item || drag) return;
+    start = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    cancelHold();
+    timer = setTimeout(() => beginDrag(item, e.pointerId), HOLD_MS);
+  });
+
+  function beginDrag(item, pointerId) {
+    timer = null;
+    const els = items();
+    const rects = els.map((el) => el.getBoundingClientRect());
+    drag = { item, from: els.indexOf(item), to: els.indexOf(item), rects, height: rects[els.indexOf(item)].height };
+    try { list.setPointerCapture(pointerId); } catch { /* sem captura */ }
+    list.classList.add('reordering');
+    item.classList.add('lifted');
+    if (navigator.vibrate) navigator.vibrate(15);
+  }
+
+  list.addEventListener('pointermove', (e) => {
+    if (!drag) {
+      if (timer && start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) cancelHold();
+      return;
+    }
+    e.preventDefault();
+    const dy = e.clientY - start.y;
+    drag.item.style.transform = `translateY(${dy}px) scale(1.04)`;
+    // posição alvo: compara o centro do item arrastado com o centro dos outros
+    const center = drag.rects[drag.from].top + drag.height / 2 + dy;
+    let to = 0;
+    drag.rects.forEach((r, i) => { if (i !== drag.from && center > r.top + r.height / 2) to++; });
+    if (to !== drag.to) {
+      drag.to = to;
+      items().forEach((el, i) => {
+        if (el === drag.item) return;
+        let shift = 0;
+        if (drag.from < to && i > drag.from && i <= to) shift = -drag.height;
+        if (drag.from > to && i >= to && i < drag.from) shift = drag.height;
+        el.style.transform = shift ? `translateY(${shift}px)` : '';
+      });
+    }
+  });
+
+  const finish = () => {
+    cancelHold();
+    if (!drag) return;
+    const { item, from, to } = drag;
+    drag = null;
+    list.classList.remove('reordering');
+    item.classList.remove('lifted');
+    items().forEach((el) => { el.style.transform = ''; });
+    if (to !== from) {
+      const els = items();
+      els.splice(from, 1);
+      els.splice(to, 0, item);
+      list.replaceChildren(...els);
+      onSave(els.map((el) => el.dataset.id));
+    }
+    // evita que o "soltar" conte como toque no item
+    list.dataset.justDragged = '1';
+    setTimeout(() => { delete list.dataset.justDragged; }, 350);
+  };
+  list.addEventListener('pointerup', finish);
+  list.addEventListener('pointercancel', finish);
 }
 
 function changeMonth(delta) { state.month = addMonths(state.month, delta); renderContent(); }
