@@ -5,7 +5,14 @@ com visão em planilha e lançamento por voz.
 
 - Qualquer pessoa com o link cria a conta (e-mail e senha, ou Google) e já usa.
 - Cada conta vê **só os próprios lançamentos** (garantido no banco).
-- O administrador tem a aba **Admin**: vê quem se cadastrou e pode bloquear ou
+- No cadastro pedimos nome, CPF (validado) e celular. Quem entra pelo Google
+  completa CPF e celular no primeiro acesso.
+- Cada pessoa gerencia os próprios cartões em **⋮ > Meus cartões** (adicionar,
+  renomear, remover). Remover não apaga o histórico do que já foi lançado nele.
+- Salário do mês (opcional): uma linha no total mostra quanto sobra; pode repetir
+  nos meses seguintes.
+- O olho no topo oculta/mostra os valores. Todas as seções ficam no menu **⋮**.
+- O administrador tem a seção **Administração**: vê quem se cadastrou e pode bloquear ou
   liberar o acesso. Ele não vê os gastos dos outros.
 Não precisa de build: são arquivos estáticos (HTML, CSS e JS).
 

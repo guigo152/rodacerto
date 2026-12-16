@@ -89,9 +89,32 @@ const FIRST_PERSON_RX = /\b(eu|comprei|gastei|paguei|assinei|parcelei|abasteci|f
 const NUMWORD = '(?:um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzent|trezent|quatrocent|quinhent|seiscent|setecent|oitocent|novecent|mil)';
 const STOP_RX = new RegExp(String.raw`\s(?:de|por)\s+${NUMWORD}|` + /\s(de\s+r\$|de\s+\d|por\s+\d|por\s+r\$|r\$|\d|parcelad|parcela|em\s+\d|no\s+cart|no\s+credito|no\s+debito|no\s+pix|pelo\s+pix|via\s+pix|no\s+sicred|na\s+amazon|no\s+cartao|no\s+banco|no\s+bb|com\s+o\s+cart|com\s+cart|no\s+dinheiro|em\s+dinheiro|que\s+vence|vence|todo\s+mes|todo\s+dia|por\s+mes|mensal|fix[oa]\b|ontem|hoje|anteontem|dia\s+\d|pra\s+(o|a)\s+casa|categoria|,|\.|;)/.source);
 
+const BUILTIN_ALIASES = Object.fromEntries(CARD_RULES);
+const GENERIC_WORDS = new Set(['cartao', 'de', 'do', 'da', 'credito', 'debito', 'banco', 'conta', 'card']);
+
+/** Acha o cartão falado entre os cartões da pessoa (por nome ou apelido conhecido). */
+function matchCard(fn, cards) {
+  if (!cards) {
+    for (const [id, rx] of CARD_RULES) if (rx.test(fn)) return id;
+    return null;
+  }
+  for (const c of cards) {
+    if (BUILTIN_ALIASES[c.key] && BUILTIN_ALIASES[c.key].test(fn)) return c.key;
+  }
+  for (const c of cards) {
+    const name = fold(c.name).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (name && fn.includes(` ${name} `)) return c.key;
+  }
+  for (const c of cards) {
+    const words = fold(c.name).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !GENERIC_WORDS.has(w));
+    if (words.some((w) => new RegExp(`\\b${w}\\b`).test(fn))) return c.key;
+  }
+  return null;
+}
+
 // ---------- Interpretação ----------
 
-export function parsePhrase(raw, { me = null, now = new Date() } = {}) {
+export function parsePhrase(raw, { me = null, now = new Date(), cards = null } = {}) {
   const original = ` ${raw.trim().replace(/\s+/g, ' ')} `;
   let f = fold(original);
   // número por extenso -> dígitos (só para extrair valores; não usado para cortar o original)
@@ -198,7 +221,7 @@ export function parsePhrase(raw, { me = null, now = new Date() } = {}) {
   }
 
   // --- cartão ---
-  for (const [id, rx] of CARD_RULES) if (rx.test(fn)) { result.card = id; break; }
+  result.card = matchCard(fn, cards);
 
   // --- pessoa ---
   const saysG = /\bguilherme\b|\bgui\b/.test(fn);

@@ -168,7 +168,10 @@ export function monthSummary(data, m, person = null) {
   const totals = { fixed: sum(fixed), inst: sum(inst), avulso: sum(avulsos) };
   totals.total = totals.fixed + totals.inst + totals.avulso;
 
-  const byCard = Object.fromEntries(CARDS.map((c) => [c.id, 0]));
+  const activeKeys = data.cards && data.cards.length
+    ? data.cards.filter((c) => !c.archived).map((c) => c.key)
+    : CARDS.map((c) => c.id);
+  const byCard = Object.fromEntries(activeKeys.map((k) => [k, 0]));
   for (const r of [...fixed, ...inst, ...avulsos]) {
     byCard[r.item.card] = (byCard[r.item.card] || 0) + r.amount;
   }
@@ -181,6 +184,18 @@ export function monthSummary(data, m, person = null) {
   }
 
   return { fixed, inst, avulsos, totals, byCard, casalFixed };
+}
+
+/**
+ * Salário do mês M: o lançado para M; se não houver, o último anterior
+ * marcado para repetir. Retorna { amountCents, own: lançado no próprio mês } ou null.
+ */
+export function incomeFor(incomes, m) {
+  const exact = (incomes || []).find((i) => i.month === m);
+  if (exact) return { amountCents: exact.amountCents, own: true, record: exact };
+  const prev = (incomes || []).filter((i) => i.month < m && i.recurring)
+    .sort((a, b) => b.month.localeCompare(a.month))[0];
+  return prev ? { amountCents: prev.amountCents, own: false, record: prev } : null;
 }
 
 /** Fixos e parcelas já comprometidos nos próximos `count` meses após `from`. */

@@ -1,7 +1,7 @@
 import {
-  CARDS, CATEGORIES, PEOPLE, addMonths, cardLabel, centsToInput, currentMonth, dateLabel, fmtBRL,
+  CATEGORIES, addMonths, centsToInput, currentMonth, dateLabel, fmtBRL as brl,
   installmentInMonth, installmentRemaining, installmentStatus, lastMonthOf, monthDiff, monthLabel,
-  monthSummary, parseBRL, personLabel, today, upcoming, fixedInMonth,
+  monthSummary, parseBRL, today, upcoming, fixedInMonth, incomeFor,
 } from './calc.js';
 import { parsePhrase } from './parser.js';
 import { Store } from './store.js';
@@ -26,9 +26,43 @@ function h(tag, attrs = {}, ...children) {
 }
 
 const $ = (sel, root = document) => root.querySelector(sel);
-const SHORT_CARD = { sicredi: 'Sicredi', amazon: 'Amazon', bb: 'BB', pix: 'Pix' };
+
+// Ícones (SVG simples, sem dependências)
+function icon(name) {
+  const paths = {
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7c1.9 0 3.6-.6 5-1.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+    dots: '<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>',
+  };
+  const span = document.createElement('span');
+  span.className = 'svg-icon';
+  span.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="${name === 'dots' ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
+  return span;
+}
+
+// Valores ocultos (olho): mostra "R$ •••••" até a pessoa tocar no olho
+const fmtBRL = (cents) => (state.hide ? 'R$ •••••' : brl(cents));
+
+// ---------- CPF e telefone ----------
+const onlyDigits = (v) => String(v || '').replace(/\D/g, '');
+function validCPF(v) {
+  const c = onlyDigits(v);
+  if (!/^\d{11}$/.test(c) || /^(\d)\1{10}$/.test(c)) return false;
+  const dv = (len) => { let s = 0; for (let i = 0; i < len; i++) s += Number(c[i]) * (len + 1 - i); const d = (s * 10) % 11; return d === 10 ? 0 : d; };
+  return dv(9) === Number(c[9]) && dv(10) === Number(c[10]);
+}
+const fmtCPF = (v) => { const c = onlyDigits(v).slice(0, 11); return c.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2'); };
+const fmtPhone = (v) => {
+  const c = onlyDigits(v).slice(0, 11);
+  if (c.length <= 2) return c.length ? `(${c}` : '';
+  if (c.length <= 6) return `(${c.slice(0, 2)}) ${c.slice(2)}`;
+  if (c.length <= 10) return `(${c.slice(0, 2)}) ${c.slice(2, 6)}-${c.slice(6)}`;
+  return `(${c.slice(0, 2)}) ${c.slice(2, 7)}-${c.slice(7)}`;
+};
+const maskInput = (input, fmt) => input.addEventListener('input', () => { input.value = fmt(input.value); });
 
 function toast(msg, kind = 'ok') {
+  document.querySelectorAll('.toast').forEach((t) => t.remove());
   const el = h('div', { class: `toast ${kind}` }, msg);
   document.body.append(el);
   setTimeout(() => el.classList.add('show'), 10);
@@ -39,19 +73,27 @@ function toast(msg, kind = 'ok') {
 
 const store = new Store(window.APP_CONFIG);
 const state = {
-  tab: ['resumo', 'parcelados', 'fixas', 'audio', 'admin'].includes(localStorage.getItem('cg:tab')) ? localStorage.getItem('cg:tab') : 'resumo',
+  tab: ['resumo', 'parcelados', 'fixas', 'audio', 'cartoes', 'admin'].includes(localStorage.getItem('cg:tab')) ? localStorage.getItem('cg:tab') : 'resumo',
   month: currentMonth(),
   search: '',
-  me: localStorage.getItem('cg:me'),
+  me: null,
+  hide: localStorage.getItem('cg:hide') !== '0',
 };
 
-const TABS = [
-  { id: 'resumo', label: 'Resumo', icon: '▦' },
-  { id: 'parcelados', label: 'Parcelados', icon: '⧉' },
-  { id: 'fixas', label: 'Fixas', icon: '↻' },
-  { id: 'audio', label: 'Áudio', icon: '🎙' },
-  { id: 'admin', label: 'Admin', icon: '★', admin: true },
+const SECTIONS = [
+  { id: 'resumo', label: 'Resumo' },
+  { id: 'parcelados', label: 'Parcelados' },
+  { id: 'fixas', label: 'Gastos fixos' },
+  { id: 'audio', label: 'Lançar por áudio' },
+  { id: 'cartoes', label: 'Meus cartões' },
+  { id: 'admin', label: 'Administração', admin: true },
 ];
+
+// ---------- Cartões da pessoa ----------
+const allCards = () => [...(store.data.cards || [])].sort((a, b) => (a.position || 0) - (b.position || 0) || a.name.localeCompare(b.name));
+const activeCards = () => allCards().filter((c) => !c.archived);
+const LEGACY_CARD_NAMES = { sicredi: 'Sicredi', amazon: 'Amazon', bb: 'Banco do Brasil', pix: 'Pix/dinheiro' };
+const cardName = (key) => (store.data.cards || []).find((c) => c.key === key)?.name || LEGACY_CARD_NAMES[key] || 'Cartão removido';
 
 const root = document.getElementById('app');
 
@@ -76,6 +118,7 @@ async function boot() {
     return;
   }
   state.me = profile;
+  if (store.mode === 'supabase' && (!profile.cpf || !profile.phone)) return renderCompleteProfile(profile);
   if (state.tab === 'admin' && profile.role !== 'admin') state.tab = 'resumo';
   try {
     await store.load();
@@ -94,6 +137,9 @@ function renderLogin(mode = 'login') {
   const signup = mode === 'signup';
   const err = h('p', { class: 'form-error', hidden: true });
   const name = h('input', { type: 'text', autocomplete: 'given-name', placeholder: 'como quer ser chamado', required: signup, autocapitalize: 'words' });
+  const cpf = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '000.000.000-00', required: signup });
+  const phone = h('input', { type: 'tel', inputmode: 'tel', autocomplete: 'tel-national', placeholder: '(00) 00000-0000', required: signup });
+  maskInput(cpf, fmtCPF); maskInput(phone, fmtPhone);
   const email = h('input', { type: 'email', autocomplete: 'username', placeholder: 'seu e-mail', required: true, autocapitalize: 'off' });
   const pass = h('input', { type: 'password', autocomplete: signup ? 'new-password' : 'current-password', placeholder: signup ? 'crie uma senha (mín. 8)' : 'senha', required: true, minlength: signup ? 8 : null });
   const label = signup ? 'Criar conta e entrar' : 'Entrar';
@@ -109,10 +155,20 @@ function renderLogin(mode = 'login') {
     class: 'login card',
     onsubmit: async (ev) => {
       ev.preventDefault();
-      btn.disabled = true; btn.textContent = 'Aguarde…'; err.hidden = true;
+      err.hidden = true;
+      if (signup) {
+        const problem = !name.value.trim() ? 'Informe o seu nome.'
+          : !validCPF(cpf.value) ? 'CPF inválido. Confira os números.'
+            : !/^\d{10,11}$/.test(onlyDigits(phone.value)) ? 'Telefone inválido: informe DDD + número.' : null;
+        if (problem) { err.textContent = problem; err.hidden = false; return; }
+      }
+      btn.disabled = true; btn.textContent = 'Aguarde…';
       try {
-        if (signup) await store.signUp(email.value.trim(), pass.value, name.value.trim());
-        else await store.signIn(email.value.trim(), pass.value);
+        if (signup) {
+          await store.signUp(email.value.trim(), pass.value, name.value.trim());
+          // Conta criada: grava CPF e telefone. Se falhar, a tela de completar cadastro aparece no boot.
+          await store.completeProfile(name.value.trim(), onlyDigits(cpf.value), onlyDigits(phone.value)).catch(() => {});
+        } else await store.signIn(email.value.trim(), pass.value);
         boot();
       } catch (e) { err.textContent = e.message; err.hidden = false; btn.disabled = false; btn.textContent = label; }
     },
@@ -123,10 +179,45 @@ function renderLogin(mode = 'login') {
   store.mode === 'supabase' ? google : null,
   store.mode === 'supabase' ? h('div', { class: 'or' }, 'ou com e-mail') : null,
   signup ? h('label', {}, 'Seu nome', name) : null,
+  signup ? h('label', {}, 'CPF', cpf) : null,
+  signup ? h('label', {}, 'Celular', phone) : null,
   h('label', {}, 'E-mail', email), h('label', {}, 'Senha', pass), err, btn,
   h('button', { type: 'button', class: 'btn block', onclick: () => renderLogin(signup ? 'login' : 'signup') },
     signup ? 'Já tenho conta — entrar' : 'Não tenho conta: cadastrar'));
   root.replaceChildren(h('div', { class: 'center' }, form));
+}
+
+/** Pede CPF e telefone de quem ainda não informou (ex.: entrou pelo Google). */
+function renderCompleteProfile(profile, { onDone = boot, inSheet = false } = {}) {
+  const err = h('p', { class: 'form-error', hidden: true });
+  const name = h('input', { type: 'text', value: profile.name || '', autocomplete: 'given-name', autocapitalize: 'words' });
+  const cpf = h('input', { type: 'text', inputmode: 'numeric', placeholder: '000.000.000-00', value: fmtCPF(profile.cpf || '') });
+  const phone = h('input', { type: 'tel', inputmode: 'tel', placeholder: '(00) 00000-0000', value: fmtPhone(profile.phone || '') });
+  maskInput(cpf, fmtCPF); maskInput(phone, fmtPhone);
+  const btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Salvar');
+  const form = h('form', {
+    class: inSheet ? 'entry-form' : 'login card',
+    onsubmit: async (ev) => {
+      ev.preventDefault();
+      err.hidden = true;
+      const problem = !name.value.trim() ? 'Informe o seu nome.'
+        : !validCPF(cpf.value) ? 'CPF inválido. Confira os números.'
+          : !/^\d{10,11}$/.test(onlyDigits(phone.value)) ? 'Telefone inválido: informe DDD + número.' : null;
+      if (problem) { err.textContent = problem; err.hidden = false; return; }
+      btn.disabled = true;
+      try { await store.completeProfile(name.value.trim(), onlyDigits(cpf.value), onlyDigits(phone.value)); onDone(); }
+      catch (e) { err.textContent = e.message; err.hidden = false; btn.disabled = false; }
+    },
+  },
+  inSheet ? null : h('h1', {}, 'Complete seu cadastro'),
+  inSheet ? null : h('p', { class: 'muted' }, 'Falta pouco: precisamos do seu CPF e celular.'),
+  h('label', { class: inSheet ? 'field' : '' }, 'Seu nome', name),
+  h('label', { class: inSheet ? 'field' : '' }, 'CPF', cpf),
+  h('label', { class: inSheet ? 'field' : '' }, 'Celular', phone), err, btn,
+  inSheet ? null : h('button', { type: 'button', class: 'btn block', onclick: async () => { await store.signOut(); location.reload(); } }, 'Sair'));
+  if (inSheet) return form;
+  root.replaceChildren(h('div', { class: 'center' }, form));
+  return form;
 }
 
 // ---------- Estrutura principal ----------
@@ -136,26 +227,49 @@ function renderShell() {
     type: 'search', placeholder: 'Buscar por descrição', class: 'search', value: state.search,
     oninput: (e) => { state.search = e.target.value; renderContent(); },
   });
+  const eye = h('button', {
+    class: 'icon-btn', id: 'eye-btn',
+    onclick: () => { state.hide = !state.hide; localStorage.setItem('cg:hide', state.hide ? '1' : '0'); renderContent(); },
+  });
   const header = h('header', { class: 'topbar' },
     h('div', { class: 'title-row' },
-      h('h1', {}, `Gastos de ${state.me.name}`),
+      h('h1', { id: 'section-title' }),
       store.mode === 'local' ? h('span', { class: 'badge warn' }, 'modo local') : null,
-      h('button', { class: 'icon-btn', 'aria-label': 'Ajustes', onclick: openSettings }, '⚙︎')),
-    h('div', { class: 'month-nav' },
+      eye,
+      h('button', { class: 'icon-btn', 'aria-label': 'Menu', onclick: openMenu }, icon('dots'))),
+    h('div', { class: 'month-nav', id: 'month-nav' },
       h('button', { class: 'icon-btn', 'aria-label': 'Mês anterior', onclick: () => changeMonth(-1) }, '‹'),
       h('button', { class: 'month-label', id: 'month-label', onclick: () => { state.month = currentMonth(); renderContent(); } }),
       h('button', { class: 'icon-btn', 'aria-label': 'Próximo mês', onclick: () => changeMonth(1) }, '›')),
     h('div', { class: 'search-row', id: 'search-row' }, search));
 
-  const tabs = TABS.filter((t) => !t.admin || state.me.role === 'admin');
-  const nav = h('nav', { class: 'tabbar', style: `grid-template-columns: repeat(${tabs.length}, 1fr)` }, tabs.map((t) => h('button', {
-    class: 'tab', 'data-tab': t.id,
-    onclick: () => { state.tab = t.id; localStorage.setItem('cg:tab', t.id); renderContent(); window.scrollTo(0, 0); },
-  }, h('span', { class: 'tab-icon' }, t.icon), h('span', { class: 'tab-label' }, t.label))));
-
   const fab = h('button', { class: 'fab', id: 'fab', 'aria-label': 'Novo lançamento', onclick: openNewChooser }, '+');
-  root.replaceChildren(header, h('main', { id: 'content' }), fab, nav);
+  root.replaceChildren(header, h('main', { id: 'content' }), fab);
   renderContent();
+}
+
+function goTo(id) {
+  state.tab = id;
+  localStorage.setItem('cg:tab', id);
+  closeSheet();
+  renderContent();
+  window.scrollTo(0, 0);
+}
+
+/** Menu de três pontos com todas as seções. */
+function openMenu() {
+  closeSheet();
+  const items = SECTIONS.filter((x) => !x.admin || state.me.role === 'admin');
+  const panel = h('div', { class: 'menu-panel', role: 'menu' },
+    h('div', { class: 'menu-head' }, h('strong', {}, state.me.name), state.me.email ? h('span', { class: 'muted small' }, state.me.email) : null),
+    items.map((x) => h('button', { class: `menu-item ${state.tab === x.id ? 'on' : ''}`, role: 'menuitem', onclick: () => goTo(x.id) }, x.label)),
+    h('div', { class: 'menu-sep' }),
+    h('button', { class: 'menu-item', role: 'menuitem', onclick: () => { closeSheet(); openSalary(); } }, 'Salário do mês'),
+    h('button', { class: 'menu-item', role: 'menuitem', onclick: () => { closeSheet(); openSettings(); } }, 'Minha conta e backup'),
+    store.mode === 'supabase' ? h('button', { class: 'menu-item danger', role: 'menuitem', onclick: async () => { await store.signOut(); location.reload(); } }, 'Sair') : null);
+  const backdrop = h('div', { class: 'backdrop menu-backdrop', id: 'sheet', onclick: (e) => { if (e.target === backdrop) closeSheet(); } }, panel);
+  document.body.append(backdrop);
+  requestAnimationFrame(() => backdrop.classList.add('show'));
 }
 
 function changeMonth(delta) { state.month = addMonths(state.month, delta); renderContent(); }
@@ -163,16 +277,23 @@ function changeMonth(delta) { state.month = addMonths(state.month, delta); rende
 function renderContent() {
   const content = $('#content');
   if (!content) return;
+  if (state.tab === 'admin' && state.me.role !== 'admin') state.tab = 'resumo';
   $('#month-label').textContent = monthLabel(state.month) + (state.month === currentMonth() ? '' : ' ↺');
-  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === state.tab));
-  $('#search-row').hidden = state.tab === 'audio' || state.tab === 'admin';
-  $('#fab').hidden = state.tab === 'audio' || state.tab === 'admin';
+  $('#section-title').textContent = (SECTIONS.find((x) => x.id === state.tab) || SECTIONS[0]).label;
+  const eye = $('#eye-btn');
+  eye.replaceChildren(icon(state.hide ? 'eyeOff' : 'eye'));
+  eye.setAttribute('aria-label', state.hide ? 'Mostrar valores' : 'Ocultar valores');
+  const noData = ['audio', 'admin', 'cartoes'].includes(state.tab);
+  $('#search-row').hidden = noData;
+  $('#fab').hidden = noData;
+  $('#month-nav').hidden = state.tab === 'admin' || state.tab === 'cartoes';
   let view;
   switch (state.tab) {
     case 'parcelados': view = installmentsView(); break;
     case 'fixas': view = fixedView(); break;
     case 'audio': view = audioView(); break;
     case 'admin': view = adminView(); break;
+    case 'cartoes': view = cardsView(); break;
     default: view = summaryView(null);
   }
   content.replaceChildren(view);
@@ -193,7 +314,8 @@ function summaryView(person) {
       h('span', { class: 'muted' }, 'Total do mês'),
       h('strong', { class: 'big' }, fmtBRL(s.totals.total))),
     h('div', { class: 'total-split' },
-      statBox('Fixos', s.totals.fixed), statBox('Parcelas', s.totals.inst), statBox('Avulsos', s.totals.avulso))));
+      statBox('Fixos', s.totals.fixed), statBox('Parcelas', s.totals.inst), statBox('Avulsos', s.totals.avulso)),
+    salaryLine(s.totals.total)));
 
   // Tabela "O que está lançado"
   const groups = [
@@ -229,12 +351,60 @@ function summaryView(person) {
   wrap.append(h('section', { class: 'card' },
     h('h2', {}, 'Por cartão'),
     h('table', { class: 'sheet' }, h('tbody', {},
-      CARDS.map((c) => h('tr', { class: s.byCard[c.id] ? '' : 'zero' },
-        h('td', {}, c.label), h('td', { class: 'num' }, fmtBRL(s.byCard[c.id]))))),
+      Object.keys(s.byCard).map((key) => h('tr', { class: s.byCard[key] ? '' : 'zero' },
+        h('td', {}, cardName(key)), h('td', { class: 'num' }, fmtBRL(s.byCard[key]))))),
     h('tfoot', {}, h('tr', {}, h('th', {}, 'Total'), h('th', { class: 'num' }, fmtBRL(s.totals.total)))))));
 
   wrap.append(upcomingCard(person));
   return wrap;
+}
+
+/** Uma linha discreta: salário do mês e quanto sobra. Toque para editar. */
+function salaryLine(total) {
+  const inc = incomeFor(store.data.incomes, state.month);
+  if (!inc) {
+    return h('button', { class: 'salary-line empty', onclick: () => openSalary() }, '+ Informar salário do mês');
+  }
+  const left = inc.amountCents - total;
+  return h('button', { class: 'salary-line', onclick: () => openSalary() },
+    h('span', {}, h('span', { class: 'muted' }, 'Salário '), h('strong', {}, fmtBRL(inc.amountCents))),
+    h('span', {}, h('span', { class: 'muted' }, left >= 0 ? 'Sobra ' : 'Falta '),
+      h('strong', { class: left >= 0 ? 'pos' : 'neg' }, fmtBRL(Math.abs(left)))));
+}
+
+function openSalary() {
+  const m = state.month;
+  const inc = incomeFor(store.data.incomes, m);
+  const own = inc && inc.own ? inc.record : null;
+  const err = h('p', { class: 'form-error', hidden: true });
+  const amount = h('input', { type: 'text', inputmode: 'decimal', placeholder: '0,00', value: inc ? centsToInput(inc.amountCents) : '' });
+  const repeat = h('input', { type: 'checkbox', checked: own ? own.recurring : true });
+  const save = h('button', { class: 'btn primary block', type: 'submit' }, 'Salvar');
+  const form = h('form', {
+    class: 'entry-form',
+    onsubmit: async (ev) => {
+      ev.preventDefault();
+      const v = parseBRL(amount.value);
+      if (v == null) { err.textContent = 'Informe o valor.'; err.hidden = false; return; }
+      save.disabled = true;
+      try {
+        if (own) await store.update('incomes', own.id, { amountCents: v, recurring: repeat.checked });
+        else await store.insert('incomes', { month: m, amountCents: v, recurring: repeat.checked });
+        closeSheet(); toast('Salário salvo.');
+      } catch (e) { err.textContent = e.message; err.hidden = false; save.disabled = false; }
+    },
+  },
+  h('p', { class: 'muted small' }, inc && !inc.own
+    ? `Usando o valor de ${monthLabel(inc.record.month, { short: true })}. Salve para definir um valor só para ${monthLabel(m, { short: true })}.`
+    : 'Opcional. Serve para mostrar quanto sobra no mês.'),
+  field(`Salário de ${monthLabel(m)} (R$)`, amount),
+  h('label', { class: 'check' }, repeat, 'Repetir nos próximos meses'),
+  err, save);
+  openSheet('Salário do mês', form,
+    own ? h('div', { class: 'sheet-actions' }, h('button', {
+      class: 'btn danger',
+      onclick: async () => { try { await store.remove('incomes', own.id); closeSheet(); toast('Salário removido deste mês.'); } catch (e) { toast(e.message, 'error'); } },
+    }, `Remover salário de ${monthLabel(m, { short: true })}`)) : null);
 }
 
 function statBox(label, cents) {
@@ -253,7 +423,7 @@ function entryRow(r) {
   }
   return h('tr', { class: 'entry', onclick: () => openEdit(r.kind === 'fixo' ? 'fixedBills' : r.kind === 'parcela' ? 'installments' : 'expenses', it) },
     h('td', {}, h('div', { class: 'desc' }, it.description), h('div', { class: 'sub' }, sub)),
-    h('td', {}, SHORT_CARD[it.card] || '—'),
+    h('td', { class: 'card-cell' }, cardName(it.card)),
     h('td', { class: 'num' }, fmtBRL(r.amount)));
 }
 
@@ -329,7 +499,7 @@ function installmentCard(i, m) {
     h('div', { class: 'item-head' },
       h('strong', {}, i.description),
       h('span', { class: 'num strong' }, fmtBRL(i.totalCents || i.installmentCents * i.totalInstallments))),
-    h('div', { class: 'sub' }, `${cardLabel(i.card)} · ${i.category || 'sem categoria'}`),
+    h('div', { class: 'sub' }, `${cardName(i.card)} · ${i.category || 'sem categoria'}`),
     h('div', { class: 'sub' }, line),
     status === 'ativa' || status === 'futura' ? h('div', { class: 'sub' },
       `Falta ${fmtBRL(rem.cents)} (${rem.count} parcela${rem.count === 1 ? '' : 's'}${status === 'ativa' ? ', contando esta' : ''}) · termina em ${monthLabel(lastMonthOf(i), { short: true })}`) : null,
@@ -375,7 +545,7 @@ function fixedItem(f, m) {
     h('div', { class: 'item-head', onclick: () => openEdit('fixedBills', f) },
       h('strong', {}, f.description), h('span', { class: 'num strong' }, fmtBRL(f.amountCents))),
     h('div', { class: 'sub', onclick: () => openEdit('fixedBills', f) },
-      `${cardLabel(f.card)} · ${f.dueDay ? `vence dia ${f.dueDay}` : 'sem data'} · ${status}`),
+      `${cardName(f.card)} · ${f.dueDay ? `vence dia ${f.dueDay}` : 'sem data'} · ${status}`),
     inMonth ? h('div', { class: 'row-actions' },
       h('button', {
         class: `btn small ${isPaid ? 'ok' : ''}`,
@@ -410,7 +580,7 @@ function audioView() {
     const text = textarea.value.trim();
     if (!text) { toast('Fale ou digite uma frase primeiro.', 'error'); return; }
     audioState.text = text;
-    audioState.parsed = parsePhrase(text, { me: 'eu' });
+    audioState.parsed = parsePhrase(text, { me: 'eu', cards: activeCards() });
     renderAudioResult(resultBox);
   };
 
@@ -448,7 +618,7 @@ function audioView() {
 
   wrap.append(h('section', { class: 'card audio' },
     h('h2', {}, 'Lançar por áudio'),
-    h('p', { class: 'muted small' }, 'Fale descrição, valor e cartão. Ex.: "Netflix 55,90 por mês no Banco do Brasil" ou "gastei 89 reais no mercado no Pix".'),
+    h('p', { class: 'muted small' }, 'Fale descrição, valor e cartão. Ex.: "Netflix 55,90 por mês no Nubank" ou "gastei 89 reais no mercado no Pix".'),
     h('div', { class: 'mic-wrap' }, mic), status, textarea,
     h('div', { class: 'row-actions' },
       h('button', { class: 'btn primary', onclick: interpret }, 'Interpretar'),
@@ -532,7 +702,24 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
   const err = h('p', { class: 'form-error', hidden: true });
   const desc = h('input', { type: 'text', value: initial.description || '', placeholder: 'Ex.: Mercado, Netflix, Tênis', autocapitalize: 'sentences' });
   const cat = categorySelect(initial.category);
-  const card = segmented('card', CARDS.map((c) => [c.id, c.label]), initial.card ?? null);
+  // Cartões ativos da pessoa (+ o do lançamento, se ele foi removido depois)
+  const cardOpts = activeCards().map((c) => [c.key, c.name]);
+  if (initial.card && !cardOpts.some(([k]) => k === initial.card)) cardOpts.push([initial.card, cardName(initial.card)]);
+  const card = segmented('card', cardOpts, initial.card ?? null);
+  const addCardBtn = h('button', {
+    type: 'button', class: 'btn small add-card',
+    onclick: async () => {
+      const created = await promptNewCard();
+      if (!created) return;
+      const btn = h('button', { type: 'button', 'data-value': created.key, role: 'radio' }, created.name);
+      btn.addEventListener('click', () => {
+        card.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b === btn); b.setAttribute('aria-checked', String(b === btn)); });
+        card.dataset.value = created.key;
+      });
+      card.append(btn);
+      btn.click();
+    },
+  }, '+ Novo cartão');
   const fields = [];
   const get = {};
 
@@ -576,7 +763,7 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
       const c = compute();
       if (!c || !/^\d{4}-\d{2}$/.test(first.value)) { preview.textContent = ''; return; }
       const last = addMonths(first.value, c.totalInstallments - 1);
-      preview.textContent = `${c.totalInstallments}x de ${fmtBRL(c.installmentCents)} = ${fmtBRL(c.totalCents)} · de ${monthLabel(first.value, { short: true })} a ${monthLabel(last, { short: true })}`;
+      preview.textContent = `${c.totalInstallments}x de ${brl(c.installmentCents)} = ${brl(c.totalCents)} · de ${monthLabel(first.value, { short: true })} a ${monthLabel(last, { short: true })}`;
     }
     fields.push(field('Informar', kindSel), field('Valor (R$)', amount), field('Nº de parcelas', n),
       field('Mês da 1ª parcela', first),
@@ -604,7 +791,7 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
     });
   }
 
-  fields.push(field(kind === 'fixedBills' ? 'Forma de pagamento' : 'Cartão', card),
+  fields.push(field(kind === 'fixedBills' ? 'Forma de pagamento' : 'Cartão', h('div', { class: 'card-pick' }, card, addCardBtn)),
     field('Categoria', cat));
 
   const submit = h('button', { class: 'btn primary block', type: 'submit' }, submitLabel);
@@ -729,6 +916,85 @@ function openEdit(kind, item) {
     h('div', { class: 'sheet-actions' }, actions));
 }
 
+// ---------- Meus cartões ----------
+
+function newCardKey(name) {
+  const base = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 24) || 'cartao';
+  return `${base}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+async function createCard(name) {
+  const clean = name.trim().slice(0, 40);
+  if (!clean) return null;
+  const dup = activeCards().find((c) => c.name.toLowerCase() === clean.toLowerCase());
+  if (dup) { toast('Você já tem um cartão com esse nome.', 'error'); return null; }
+  const position = Math.max(0, ...allCards().map((c) => c.position || 0)) + 1;
+  try { return await store.insert('cards', { key: newCardKey(clean), name: clean, archived: false, position }); }
+  catch (e) { toast(e.message, 'error'); return null; }
+}
+
+async function promptNewCard() {
+  const name = prompt('Nome do novo cartão ou forma de pagamento (ex.: Nubank, Itaú, Débito):');
+  if (!name || !name.trim()) return null;
+  const c = await createCard(name);
+  if (c) toast(`Cartão "${c.name}" adicionado.`);
+  return c;
+}
+
+function cardsView() {
+  const wrap = h('div', { class: 'view' });
+  const input = h('input', { type: 'text', placeholder: 'Ex.: Nubank, Itaú, Débito', maxlength: 40, autocapitalize: 'words' });
+  wrap.append(h('section', { class: 'card' },
+    h('h2', {}, 'Adicionar cartão'),
+    h('form', {
+      class: 'inline add-row',
+      onsubmit: async (ev) => {
+        ev.preventDefault();
+        const c = await createCard(input.value);
+        if (c) { input.value = ''; toast(`Cartão "${c.name}" adicionado.`); }
+      },
+    }, input, h('button', { class: 'btn primary', type: 'submit' }, 'Adicionar'))));
+
+  const active = activeCards();
+  const removed = allCards().filter((c) => c.archived);
+  const used = (key) => ['expenses', 'installments', 'fixedBills'].reduce((n, k) => n + store.data[k].filter((x) => x.card === key).length, 0);
+  wrap.append(h('section', { class: 'card' },
+    h('h2', {}, 'Meus cartões ', h('span', { class: 'count' }, `(${active.length})`)),
+    active.length ? active.map((c) => {
+      const n = used(c.key);
+      return h('div', { class: 'item' },
+        h('div', { class: 'item-head' }, h('strong', {}, c.name), h('span', { class: 'muted small' }, n ? `${n} lançamento${n === 1 ? '' : 's'}` : 'sem uso')),
+        h('div', { class: 'row-actions' },
+          h('button', {
+            class: 'btn small',
+            onclick: async () => {
+              const name = prompt('Novo nome do cartão:', c.name);
+              if (!name || !name.trim() || name.trim() === c.name) return;
+              try { await store.update('cards', c.id, { name: name.trim().slice(0, 40) }); toast('Cartão renomeado.'); } catch (e) { toast(e.message, 'error'); }
+            },
+          }, 'Renomear'),
+          h('button', {
+            class: 'btn small danger',
+            onclick: async () => {
+              if (!confirm(`Remover "${c.name}"? Ele some das opções de lançamento.${n ? ` Os ${n} lançamento(s) que já usam este cartão continuam guardados com o nome dele.` : ''}`)) return;
+              try { await store.update('cards', c.id, { archived: true }); toast('Cartão removido.'); } catch (e) { toast(e.message, 'error'); }
+            },
+          }, 'Remover')));
+    }) : h('p', { class: 'empty-row' }, 'nenhum cartão — adicione acima')));
+
+  if (removed.length) {
+    wrap.append(h('section', { class: 'card' },
+      h('h2', {}, 'Removidos ', h('span', { class: 'count' }, `(${removed.length})`)),
+      removed.map((c) => h('div', { class: 'item dim' },
+        h('div', { class: 'item-head' }, h('strong', {}, c.name),
+          h('button', {
+            class: 'btn small',
+            onclick: async () => { try { await store.update('cards', c.id, { archived: false }); toast('Cartão de volta.'); } catch (e) { toast(e.message, 'error'); } },
+          }, 'Voltar a usar'))))));
+  }
+  return wrap;
+}
+
 // ---------- Admin ----------
 
 let adminCache = null;
@@ -751,6 +1017,7 @@ function adminView() {
           h('div', { class: 'item-head' }, h('strong', {}, p.name || '(sem nome)'),
             h('span', { class: `pill ${blocked ? '' : 'ok'}` }, p.role === 'admin' ? 'admin' : blocked ? 'bloqueado' : 'ativo')),
           h('div', { class: 'sub' }, `${p.email || ''} · desde ${new Date(p.createdAt).toLocaleDateString('pt-BR')}`),
+          h('div', { class: 'sub' }, `Celular: ${p.phone ? fmtPhone(p.phone) : '—'} · CPF: ${p.cpf ? fmtCPF(p.cpf) : '—'}`),
           isMe ? null : h('div', { class: 'row-actions' },
             h('button', {
               class: `btn small ${blocked ? 'ok' : 'danger'}`,
@@ -782,12 +1049,22 @@ function openSettings() {
       catch (err) { toast(`Falha ao importar: ${err.message}`, 'error'); }
     },
   });
-  openSheet('Ajustes',
+  openSheet('Minha conta',
     h('p', { class: 'muted small' }, store.mode === 'local'
       ? 'Modo local: os dados ficam só neste aparelho e NÃO são compartilhados. Configure o Supabase (veja o LEIAME) para usar a dois.'
       : 'Seus dados ficam salvos na nuvem (Supabase). Só você vê os seus lançamentos.'),
-    h('p', {}, 'Conta: ', h('strong', {}, state.me.name), state.me.email ? ` (${state.me.email})` : '', state.me.role === 'admin' ? ' · administrador' : ''),
+    h('p', {}, h('strong', {}, state.me.name), state.me.role === 'admin' ? ' · administrador' : ''),
+    store.mode === 'supabase' ? h('p', { class: 'muted small' },
+      state.me.email || '', h('br'),
+      `Celular: ${state.me.phone ? fmtPhone(state.me.phone) : '—'} · CPF: ${state.me.cpf ? `***.${fmtCPF(state.me.cpf).slice(4, 11)}-**` : '—'}`) : null,
     h('div', { class: 'sheet-actions' },
+      store.mode === 'supabase' ? h('button', {
+        class: 'btn',
+        onclick: () => openSheet('Meus dados', renderCompleteProfile(state.me, {
+          inSheet: true,
+          onDone: async () => { state.me = await store.getMyProfile(); closeSheet(); toast('Dados atualizados.'); },
+        })),
+      }, 'Editar meus dados') : null,
       h('button', {
         class: 'btn',
         onclick: async () => {
