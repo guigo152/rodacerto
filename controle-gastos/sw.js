@@ -1,6 +1,6 @@
 // Service worker: abre o app mesmo sem internet (os dados vêm do Supabase quando houver rede).
 // Rede primeiro para os arquivos do app, para que atualizações apareçam logo.
-const CACHE = 'controle-gastos-v3';
+const CACHE = 'controle-gastos-v4';
 const SHELL = [
   './', './index.html', './styles.css', './config.js', './manifest.webmanifest',
   './vendor/supabase.js', './js/app.js', './js/calc.js', './js/parser.js', './js/store.js',
@@ -20,8 +20,9 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  // cache: 'no-cache' faz o iPhone conferir sempre a versão nova no servidor
   e.respondWith(
-    fetch(req)
+    fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
       .then((res) => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
         return res;
