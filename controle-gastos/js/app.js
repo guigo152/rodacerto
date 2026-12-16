@@ -79,24 +79,33 @@ async function boot() {
   store.onChange(() => renderContent());
 }
 
-function renderLogin() {
+function renderLogin(mode = 'login') {
+  const signup = mode === 'signup';
   const err = h('p', { class: 'form-error', hidden: true });
   const email = h('input', { type: 'email', autocomplete: 'username', placeholder: 'seu e-mail', required: true, autocapitalize: 'off' });
-  const pass = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'senha', required: true });
-  const btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Entrar');
+  const pass = h('input', { type: 'password', autocomplete: signup ? 'new-password' : 'current-password', placeholder: signup ? 'crie uma senha (mín. 8)' : 'senha', required: true, minlength: signup ? 8 : null });
+  const label = signup ? 'Criar senha e entrar' : 'Entrar';
+  const btn = h('button', { class: 'btn primary block', type: 'submit' }, label);
   const form = h('form', {
     class: 'login card',
     onsubmit: async (ev) => {
       ev.preventDefault();
-      btn.disabled = true; btn.textContent = 'Entrando…'; err.hidden = true;
-      try { await store.signIn(email.value.trim(), pass.value); boot(); }
-      catch (e) { err.textContent = e.message; err.hidden = false; btn.disabled = false; btn.textContent = 'Entrar'; }
+      btn.disabled = true; btn.textContent = 'Aguarde…'; err.hidden = true;
+      try {
+        if (signup) await store.signUp(email.value.trim(), pass.value);
+        else await store.signIn(email.value.trim(), pass.value);
+        boot();
+      } catch (e) { err.textContent = e.message; err.hidden = false; btn.disabled = false; btn.textContent = label; }
     },
   },
   h('div', { class: 'logo' }, 'R$'),
-  h('h1', {}, 'Controle de Gastos'),
-  h('p', { class: 'muted' }, 'Entre com o e-mail e a senha cadastrados para o casal.'),
-  h('label', {}, 'E-mail', email), h('label', {}, 'Senha', pass), err, btn);
+  h('h1', {}, signup ? 'Primeiro acesso' : 'Controle de Gastos'),
+  h('p', { class: 'muted' }, signup
+    ? 'Use o seu e-mail cadastrado para o casal e escolha uma senha.'
+    : 'Entre com o seu e-mail e senha.'),
+  h('label', {}, 'E-mail', email), h('label', {}, 'Senha', pass), err, btn,
+  h('button', { type: 'button', class: 'btn block', onclick: () => renderLogin(signup ? 'login' : 'signup') },
+    signup ? 'Já tenho senha — entrar' : 'Primeiro acesso: criar senha'));
   root.replaceChildren(h('div', { class: 'center' }, form));
 }
 

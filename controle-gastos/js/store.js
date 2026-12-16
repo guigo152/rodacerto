@@ -59,6 +59,18 @@ export class Store {
     if (error) throw new Error(error.message === 'Invalid login credentials' ? 'E-mail ou senha incorretos.' : error.message);
   }
 
+  /** Primeiro acesso: cria a conta (o acesso aos dados depende da tabela "membros"). */
+  async signUp(email, password) {
+    const { data, error } = await this.sb.auth.signUp({ email, password });
+    if (error) {
+      if (/already registered|already exists/i.test(error.message)) throw new Error('Este e-mail já tem conta. Use "Entrar".');
+      if (/signups? not allowed|disabled/i.test(error.message)) throw new Error('Cadastro fechado. Peça para liberar no Supabase.');
+      if (/at least|weak|password/i.test(error.message)) throw new Error('Senha fraca: use pelo menos 8 caracteres.');
+      throw new Error(error.message);
+    }
+    if (!data.session) throw new Error('Conta criada, mas falta confirmar o e-mail. Abra o link recebido e depois toque em "Entrar".');
+  }
+
   async signOut() {
     if (this.channel) await this.sb.removeChannel(this.channel);
     if (this.mode === 'supabase') await this.sb.auth.signOut();
