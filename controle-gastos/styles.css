@@ -162,13 +162,13 @@ table.sheet { width: 100%; border-collapse: collapse; font-size: 14px; }
 /* Barra de abas */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 6;
-  display: grid; grid-template-columns: repeat(6, 1fr);
+  display: grid; grid-template-columns: repeat(4, 1fr);
   background: var(--card); border-top: 1px solid var(--line);
   padding-bottom: var(--safe-bottom);
 }
 .tab { border: 0; background: transparent; padding: 7px 0 6px; display: flex; flex-direction: column; align-items: center; gap: 1px; color: var(--muted); cursor: pointer; }
 .tab-icon { font-size: 18px; line-height: 22px; font-weight: 700; }
-.tab-label { font-size: 10.5px; }
+.tab-label { font-size: 11.5px; }
 .tab.active { color: var(--brand); }
 
 .fab {
@@ -182,7 +182,7 @@ table.sheet { width: 100%; border-collapse: collapse; font-size: 14px; }
 /* Folha (modal) */
 .backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; justify-content: center; opacity: 0; transition: opacity .15s; }
 .backdrop.show { opacity: 1; }
-.sheet { width: 100%; max-width: 560px; max-height: 92vh; background: var(--card); border-radius: 18px 18px 0 0; display: flex; flex-direction: column; padding-bottom: var(--safe-bottom); }
+.modal-sheet { width: 100%; max-width: 560px; max-height: 92vh; background: var(--card); border-radius: 18px 18px 0 0; display: flex; flex-direction: column; padding-bottom: var(--safe-bottom); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 4px; }
 .sheet-head h2 { margin: 0; font-size: 18px; }
 .sheet-body { overflow-y: auto; padding: 4px 14px 18px; -webkit-overflow-scrolling: touch; }

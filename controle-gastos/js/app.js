@@ -26,7 +26,6 @@ function h(tag, attrs = {}, ...children) {
 }
 
 const $ = (sel, root = document) => root.querySelector(sel);
-const SHORT_PERSON = { guilherme: 'Gui', flavia: 'Flá', casal: 'Casal' };
 const SHORT_CARD = { sicredi: 'Sicredi', amazon: 'Amazon', bb: 'BB', pix: 'Pix' };
 
 function toast(msg, kind = 'ok') {
@@ -40,17 +39,14 @@ function toast(msg, kind = 'ok') {
 
 const store = new Store(window.APP_CONFIG);
 const state = {
-  tab: localStorage.getItem('cg:tab') || 'geral',
+  tab: ['resumo', 'parcelados', 'fixas', 'audio'].includes(localStorage.getItem('cg:tab')) ? localStorage.getItem('cg:tab') : 'resumo',
   month: currentMonth(),
   search: '',
   me: localStorage.getItem('cg:me'),
-  parcFilter: 'todos',
 };
 
 const TABS = [
-  { id: 'geral', label: 'Geral', icon: '▦' },
-  { id: 'guilherme', label: 'Guilherme', icon: 'G' },
-  { id: 'flavia', label: 'Flávia', icon: 'F' },
+  { id: 'resumo', label: 'Resumo', icon: '▦' },
   { id: 'parcelados', label: 'Parcelados', icon: '⧉' },
   { id: 'fixas', label: 'Fixas', icon: '↻' },
   { id: 'audio', label: 'Áudio', icon: '🎙' },
@@ -64,7 +60,18 @@ async function boot() {
   root.replaceChildren(h('div', { class: 'center muted' }, 'Carregando…'));
   const user = await store.getUser().catch(() => null);
   if (!user) return renderLogin();
-  if (!state.me) return renderWhoAmI();
+  if (store.mode === 'supabase') {
+    try { state.me = await store.getMyPerson(); } catch (e) { state.me = null; }
+    if (!state.me) {
+      root.replaceChildren(h('div', { class: 'center' }, h('div', { class: 'card login' },
+        h('h1', {}, 'E-mail sem acesso'),
+        h('p', { class: 'muted' }, `O e-mail ${user.email} não está liberado neste app.`),
+        h('button', { class: 'btn primary block', onclick: boot }, 'Tentar de novo'),
+        h('button', { class: 'btn block', onclick: async () => { await store.signOut(); boot(); } }, 'Sair'))));
+      return;
+    }
+  } else if (!state.me) return renderWhoAmI();
+  store.me = state.me;
   try {
     await store.load();
   } catch (e) {
@@ -101,7 +108,7 @@ function renderLogin(mode = 'login') {
   h('div', { class: 'logo' }, 'R$'),
   h('h1', {}, signup ? 'Primeiro acesso' : 'Controle de Gastos'),
   h('p', { class: 'muted' }, signup
-    ? 'Use o seu e-mail cadastrado para o casal e escolha uma senha.'
+    ? 'Use o seu e-mail liberado no app e escolha uma senha.'
     : 'Entre com o seu e-mail e senha.'),
   h('label', {}, 'E-mail', email), h('label', {}, 'Senha', pass), err, btn,
   h('button', { type: 'button', class: 'btn block', onclick: () => renderLogin(signup ? 'login' : 'signup') },
@@ -113,7 +120,7 @@ function renderWhoAmI() {
   const choose = (p) => { state.me = p; localStorage.setItem('cg:me', p); boot(); };
   root.replaceChildren(h('div', { class: 'center' }, h('div', { class: 'card login' },
     h('h1', {}, 'Quem usa este celular?'),
-    h('p', { class: 'muted' }, 'Usado como padrão nos lançamentos e para entender "eu comprei…" no áudio. Dá para trocar depois.'),
+    h('p', { class: 'muted' }, 'Modo local (teste): os lançamentos ficam só neste aparelho.'),
     h('button', { class: 'btn primary block', onclick: () => choose('guilherme') }, 'Guilherme'),
     h('button', { class: 'btn primary block', onclick: () => choose('flavia') }, 'Flávia'))));
 }
@@ -127,7 +134,7 @@ function renderShell() {
   });
   const header = h('header', { class: 'topbar' },
     h('div', { class: 'title-row' },
-      h('h1', {}, 'Controle de Gastos'),
+      h('h1', {}, `Gastos de ${personLabel(state.me)}`),
       store.mode === 'local' ? h('span', { class: 'badge warn' }, 'modo local') : null,
       h('button', { class: 'icon-btn', 'aria-label': 'Ajustes', onclick: openSettings }, '⚙︎')),
     h('div', { class: 'month-nav' },
@@ -157,12 +164,10 @@ function renderContent() {
   $('#fab').hidden = state.tab === 'audio';
   let view;
   switch (state.tab) {
-    case 'guilherme': view = summaryView('guilherme'); break;
-    case 'flavia': view = summaryView('flavia'); break;
     case 'parcelados': view = installmentsView(); break;
     case 'fixas': view = fixedView(); break;
     case 'audio': view = audioView(); break;
-    default: view = summaryView(null);
+    default: view = summaryView(state.me);
   }
   content.replaceChildren(view);
 }
@@ -179,12 +184,10 @@ function summaryView(person) {
 
   wrap.append(h('section', { class: 'totals card' },
     h('div', { class: 'total-main' },
-      h('span', { class: 'muted' }, person ? `Total de ${personLabel(person)} no mês` : 'Total do mês'),
+      h('span', { class: 'muted' }, 'Total do mês'),
       h('strong', { class: 'big' }, fmtBRL(s.totals.total))),
     h('div', { class: 'total-split' },
-      statBox('Fixos', s.totals.fixed), statBox('Parcelas', s.totals.inst), statBox('Avulsos', s.totals.avulso)),
-    person && s.casalFixed ? h('p', { class: 'muted small' },
-      `Fixos do casal: ${fmtBRL(s.casalFixed)} — entram só no total geral, não no individual.`) : null));
+      statBox('Fixos', s.totals.fixed), statBox('Parcelas', s.totals.inst), statBox('Avulsos', s.totals.avulso))));
 
   // Tabela "O que está lançado"
   const groups = [
@@ -200,10 +203,10 @@ function summaryView(person) {
     const sub = rows.reduce((a, r) => a + r.amount, 0);
     filteredTotal += sub;
     tbody.append(h('tr', { class: 'group-row' },
-      h('th', { colspan: 3 }, `${g.title} `, h('span', { class: 'count' }, `(${rows.length})`)),
+      h('th', { colspan: 2 }, `${g.title} `, h('span', { class: 'count' }, `(${rows.length})`)),
       h('th', { class: 'num' }, fmtBRL(sub))));
     if (!rows.length) {
-      tbody.append(h('tr', { class: 'empty-row' }, h('td', { colspan: 4 },
+      tbody.append(h('tr', { class: 'empty-row' }, h('td', { colspan: 3 },
         searching && g.rows.length ? 'nada encontrado na busca' : 'nada lançado')));
     }
     for (const r of rows) tbody.append(entryRow(r));
@@ -211,9 +214,9 @@ function summaryView(person) {
   wrap.append(h('section', { class: 'card' },
     h('h2', {}, 'O que está lançado'),
     h('div', { class: 'table-wrap' }, h('table', { class: 'sheet' },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Lançamento'), h('th', {}, 'Quem'), h('th', {}, 'Cartão'), h('th', { class: 'num' }, 'Valor'))),
+      h('thead', {}, h('tr', {}, h('th', {}, 'Lançamento'), h('th', {}, 'Cartão'), h('th', { class: 'num' }, 'Valor'))),
       tbody,
-      h('tfoot', {}, h('tr', {}, h('th', { colspan: 3 }, searching ? 'Total (busca)' : 'Total do mês'),
+      h('tfoot', {}, h('tr', {}, h('th', { colspan: 2 }, searching ? 'Total (busca)' : 'Total do mês'),
         h('th', { class: 'num' }, fmtBRL(searching ? filteredTotal : s.totals.total))))))));
 
   // Por cartão
@@ -244,7 +247,6 @@ function entryRow(r) {
   }
   return h('tr', { class: 'entry', onclick: () => openEdit(r.kind === 'fixo' ? 'fixedBills' : r.kind === 'parcela' ? 'installments' : 'expenses', it) },
     h('td', {}, h('div', { class: 'desc' }, it.description), h('div', { class: 'sub' }, sub)),
-    h('td', {}, SHORT_PERSON[it.person] || '—'),
     h('td', {}, SHORT_CARD[it.card] || '—'),
     h('td', { class: 'num' }, fmtBRL(r.amount)));
 }
@@ -267,9 +269,8 @@ function upcomingCard(person, count = 6) {
 
 function installmentsView() {
   const m = state.month;
-  const filter = state.parcFilter;
   const list = store.data.installments
-    .filter((i) => (filter === 'todos' || i.person === filter) && matchesSearch(i));
+    .filter((i) => i.person === state.me && matchesSearch(i));
   const order = { ativa: 0, futura: 1, terminada: 2, quitada: 3 };
   const sections = { ativa: [], futura: [], terminada: [], quitada: [] };
   for (const i of list) sections[installmentStatus(i, m)].push(i);
@@ -278,9 +279,7 @@ function installmentsView() {
   const monthTotal = list.reduce((s, i) => s + (installmentInMonth(i, m)?.amount || 0), 0);
   const wrap = h('div', { class: 'view' });
   wrap.append(h('section', { class: 'totals card' },
-    h('div', { class: 'total-main' }, h('span', { class: 'muted' }, `Parcelas em ${monthLabel(m)}`), h('strong', { class: 'big' }, fmtBRL(monthTotal))),
-    segmented('parc-filter', [['todos', 'Todos'], ['guilherme', 'Guilherme'], ['flavia', 'Flávia']], filter,
-      (v) => { state.parcFilter = v; renderContent(); })));
+    h('div', { class: 'total-main' }, h('span', { class: 'muted' }, `Parcelas em ${monthLabel(m)}`), h('strong', { class: 'big' }, fmtBRL(monthTotal)))));
 
   const titles = { ativa: 'Pagando neste mês', futura: 'Começam depois', terminada: 'Terminadas', quitada: 'Quitadas antecipadamente' };
   for (const key of Object.keys(order)) {
@@ -324,7 +323,7 @@ function installmentCard(i, m) {
     h('div', { class: 'item-head' },
       h('strong', {}, i.description),
       h('span', { class: 'num strong' }, fmtBRL(i.totalCents || i.installmentCents * i.totalInstallments))),
-    h('div', { class: 'sub' }, `${personLabel(i.person)} · ${cardLabel(i.card)} · ${i.category || 'sem categoria'}`),
+    h('div', { class: 'sub' }, `${cardLabel(i.card)} · ${i.category || 'sem categoria'}`),
     h('div', { class: 'sub' }, line),
     status === 'ativa' || status === 'futura' ? h('div', { class: 'sub' },
       `Falta ${fmtBRL(rem.cents)} (${rem.count} parcela${rem.count === 1 ? '' : 's'}${status === 'ativa' ? ', contando esta' : ''}) · termina em ${monthLabel(lastMonthOf(i), { short: true })}`) : null,
@@ -335,7 +334,7 @@ function installmentCard(i, m) {
 
 function fixedView() {
   const m = state.month;
-  const list = store.data.fixedBills.filter(matchesSearch);
+  const list = store.data.fixedBills.filter((f) => f.person === state.me && matchesSearch(f));
   const active = list.filter((f) => fixedInMonth(f, m))
     .sort((a, b) => (a.dueDay || 99) - (b.dueDay || 99) || a.description.localeCompare(b.description));
   const others = list.filter((f) => !fixedInMonth(f, m));
@@ -370,7 +369,7 @@ function fixedItem(f, m) {
     h('div', { class: 'item-head', onclick: () => openEdit('fixedBills', f) },
       h('strong', {}, f.description), h('span', { class: 'num strong' }, fmtBRL(f.amountCents))),
     h('div', { class: 'sub', onclick: () => openEdit('fixedBills', f) },
-      `${personLabel(f.person)} · ${cardLabel(f.card)} · ${f.dueDay ? `vence dia ${f.dueDay}` : 'sem data'} · ${status}`),
+      `${cardLabel(f.card)} · ${f.dueDay ? `vence dia ${f.dueDay}` : 'sem data'} · ${status}`),
     inMonth ? h('div', { class: 'row-actions' },
       h('button', {
         class: `btn small ${isPaid ? 'ok' : ''}`,
@@ -443,7 +442,7 @@ function audioView() {
 
   wrap.append(h('section', { class: 'card audio' },
     h('h2', {}, 'Lançar por áudio'),
-    h('p', { class: 'muted small' }, 'Fale descrição, valor, cartão e quem gastou. Ex.: "Netflix 55,90 por mês no Banco do Brasil, casal" ou "a Flávia gastou 89 reais no mercado no Pix".'),
+    h('p', { class: 'muted small' }, 'Fale descrição, valor e cartão. Ex.: "Netflix 55,90 por mês no Banco do Brasil" ou "gastei 89 reais no mercado no Pix".'),
     h('div', { class: 'mic-wrap' }, mic), status, textarea,
     h('div', { class: 'row-actions' },
       h('button', { class: 'btn primary', onclick: interpret }, 'Interpretar'),
@@ -458,10 +457,9 @@ function renderAudioResult(box) {
   const initial = parsedToInitial(p);
   const typeSel = segmented('audio-type', [['avulso', 'Avulso'], ['parcelado', 'Parcelado'], ['fixo', 'Fixo']], p.type, (v) => {
     p.type = v;
-    if (v === 'fixo' && p.person == null && p.missing) { /* mantém aviso */ }
     renderAudioResult(box);
   });
-  const missing = p.missing.filter((x) => !(p.type !== 'parcelado' && x === 'número de parcelas'));
+  const missing = p.missing.filter((x) => !(p.type !== 'parcelado' && x === 'número de parcelas') && !/^quem /.test(x)).map((x) => (x === 'forma de pagamento' ? 'cartão' : x));
   const form = entryForm(p.type === 'fixo' ? 'fixedBills' : p.type === 'parcelado' ? 'installments' : 'expenses', initial, {
     submitLabel: 'Salvar lançamento',
     onSaved: () => { audioState = { text: '', parsed: null }; toast('Lançamento salvo!'); renderContent(); },
@@ -476,19 +474,19 @@ function renderAudioResult(box) {
 }
 
 function parsedToInitial(p) {
-  const base = { description: p.description, category: p.category, person: p.person, card: p.card };
+  const base = { description: p.description, category: p.category, card: p.card };
   if (p.type === 'fixo') {
-    return { ...base, person: p.person, amountCents: p.amountCents, dueDay: p.dueDay, startMonth: currentMonth() };
+    return { ...base, amountCents: p.amountCents, dueDay: p.dueDay, startMonth: currentMonth() };
   }
   if (p.type === 'parcelado') {
     const n = p.installments || null;
     const kind = p.amountKind;
     return {
-      ...base, person: p.person === 'casal' ? null : p.person, totalInstallments: n, firstMonth: p.firstMonth,
+      ...base, totalInstallments: n, firstMonth: p.firstMonth,
       amountKind: kind, amountInput: p.amountCents,
     };
   }
-  return { ...base, person: p.person === 'casal' ? null : p.person, amountCents: p.amountCents, date: p.date };
+  return { ...base, amountCents: p.amountCents, date: p.date };
 }
 
 // ---------- Formulários ----------
@@ -528,10 +526,6 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
   const err = h('p', { class: 'form-error', hidden: true });
   const desc = h('input', { type: 'text', value: initial.description || '', placeholder: 'Ex.: Mercado, Netflix, Tênis', autocapitalize: 'sentences' });
   const cat = categorySelect(initial.category);
-  const peopleOpts = kind === 'fixedBills'
-    ? [['guilherme', 'Guilherme'], ['flavia', 'Flávia'], ['casal', 'Casal']]
-    : [['guilherme', 'Guilherme'], ['flavia', 'Flávia']];
-  const person = segmented('person', peopleOpts, initial.person ?? null);
   const card = segmented('card', CARDS.map((c) => [c.id, c.label]), initial.card ?? null);
   const fields = [];
   const get = {};
@@ -604,8 +598,7 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
     });
   }
 
-  fields.push(field(kind === 'fixedBills' ? 'Quem paga' : 'Quem gastou', person),
-    field(kind === 'fixedBills' ? 'Forma de pagamento' : 'Cartão', card),
+  fields.push(field(kind === 'fixedBills' ? 'Forma de pagamento' : 'Cartão', card),
     field('Categoria', cat));
 
   const submit = h('button', { class: 'btn primary block', type: 'submit' }, submitLabel);
@@ -614,7 +607,7 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
     onsubmit: async (ev) => {
       ev.preventDefault();
       const v = get.values();
-      const item = { description: desc.value.trim(), category: cat.value || null, person: person.dataset.value || null, card: card.dataset.value || null, ...v };
+      const item = { description: desc.value.trim(), category: cat.value || null, person: existing ? existing.person : state.me, card: card.dataset.value || null, ...v };
       const problems = [];
       if (!item.description) problems.push('descrição');
       if (kind === 'installments') {
@@ -624,7 +617,6 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
       } else if (!item.amountCents) problems.push('valor');
       if (kind === 'expenses' && !item.date) problems.push('data');
       if (kind === 'fixedBills' && !/^\d{4}-\d{2}$/.test(item.startMonth || '')) problems.push('mês de início');
-      if (!item.person) problems.push(kind === 'fixedBills' ? 'quem paga' : 'quem gastou');
       if (!item.card) problems.push(kind === 'fixedBills' ? 'forma de pagamento' : 'cartão');
       if (!item.category) problems.push('categoria');
       if (problems.length) { err.textContent = `Falta preencher: ${problems.join(', ')}.`; err.hidden = false; err.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
@@ -648,7 +640,7 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
 
 function openSheet(title, ...content) {
   closeSheet();
-  const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' },
+  const sheet = h('div', { class: 'modal-sheet', role: 'dialog', 'aria-modal': 'true' },
     h('div', { class: 'sheet-head' }, h('h2', {}, title), h('button', { class: 'icon-btn', 'aria-label': 'Fechar', onclick: closeSheet }, '✕')),
     h('div', { class: 'sheet-body' }, content));
   const backdrop = h('div', { class: 'backdrop', id: 'sheet', onclick: (e) => { if (e.target === backdrop) closeSheet(); } }, sheet);
@@ -664,8 +656,7 @@ function closeSheet() {
 }
 
 function openNewChooser() {
-  const preset = state.tab === 'guilherme' || state.tab === 'flavia' ? state.tab : state.me;
-  const go = (kind, title) => openSheet(title, entryForm(kind, kind === 'fixedBills' ? { person: null } : { person: preset }, {
+  const go = (kind, title) => openSheet(title, entryForm(kind, {}, {
     onSaved: () => { closeSheet(); toast('Lançamento salvo!'); },
   }));
   const defaultKind = state.tab === 'parcelados' ? 'installments' : state.tab === 'fixas' ? 'fixedBills' : null;
@@ -748,11 +739,9 @@ function openSettings() {
   openSheet('Ajustes',
     h('p', { class: 'muted small' }, store.mode === 'local'
       ? 'Modo local: os dados ficam só neste aparelho e NÃO são compartilhados. Configure o Supabase (veja o LEIAME) para usar a dois.'
-      : 'Dados sincronizados com o Supabase e compartilhados entre os dois.'),
-    h('p', {}, `Este celular é de: `, h('strong', {}, personLabel(state.me))),
+      : 'Seus dados ficam salvos na nuvem (Supabase). Só você vê os seus lançamentos.'),
+    h('p', {}, 'Conta de: ', h('strong', {}, personLabel(state.me))),
     h('div', { class: 'sheet-actions' },
-      h('button', { class: 'btn', onclick: () => { state.me = state.me === 'guilherme' ? 'flavia' : 'guilherme'; localStorage.setItem('cg:me', state.me); closeSheet(); toast(`Agora este celular é de ${personLabel(state.me)}.`); } },
-        `Trocar para ${personLabel(state.me === 'guilherme' ? 'flavia' : 'guilherme')}`),
       h('button', {
         class: 'btn',
         onclick: async () => {

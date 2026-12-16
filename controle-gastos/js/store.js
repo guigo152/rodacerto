@@ -1,4 +1,4 @@
-// Camada de dados: Supabase (compartilhado entre o casal) ou, se não estiver
+// Camada de dados: Supabase (cada pessoa vê só os próprios lançamentos) ou, se não estiver
 // configurado, armazenamento local do aparelho (somente para testar).
 
 const TABLES = { expenses: 'expenses', installments: 'installments', fixedBills: 'fixed_bills' };
@@ -69,6 +69,13 @@ export class Store {
       throw new Error(error.message);
     }
     if (!data.session) throw new Error('Conta criada, mas falta confirmar o e-mail. Abra o link recebido e depois toque em "Entrar".');
+  }
+
+  /** Pessoa ligada ao e-mail logado (tabela "membros"). */
+  async getMyPerson() {
+    const { data, error } = await this.sb.from('membros').select('person').maybeSingle();
+    if (error) throw new Error(friendlyError(error));
+    return data ? data.person : null;
   }
 
   async signOut() {
@@ -162,7 +169,7 @@ export class Store {
     const parsed = JSON.parse(text);
     let count = 0;
     for (const kind of Object.keys(TABLES)) {
-      for (const item of parsed[kind] || []) { await this.insert(kind, item); count++; }
+      for (const item of parsed[kind] || []) { await this.insert(kind, { ...item, person: this.me || item.person }); count++; }
     }
     return count;
   }
