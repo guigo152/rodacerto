@@ -55,7 +55,7 @@ create table if not exists public.expenses (
   amount_cents integer not null check (amount_cents > 0),
   date date not null,
   category text,
-  card text not null check (card in ('sicredi', 'amazon', 'bb', 'pix')),
+  card text not null,
   created_at timestamptz not null default now()
 );
 
@@ -69,7 +69,7 @@ create table if not exists public.installments (
   total_installments integer not null check (total_installments between 1 and 240),
   first_month text not null check (first_month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   category text,
-  card text not null check (card in ('sicredi', 'amazon', 'bb', 'pix')),
+  card text not null,
   settled boolean not null default false,
   settled_month text check (settled_month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   created_at timestamptz not null default now()
@@ -82,7 +82,7 @@ create table if not exists public.fixed_bills (
   description text not null check (length(description) between 1 and 200),
   amount_cents integer not null check (amount_cents > 0),
   category text,
-  card text not null check (card in ('sicredi', 'amazon', 'bb', 'pix')),
+  card text not null,
   due_day integer check (due_day between 1 and 31),
   start_month text not null check (start_month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   ended_month text check (ended_month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
@@ -106,6 +106,107 @@ begin
     end;
   end loop;
 end $$;
+
+-- ---------- CPF/telefone, cartões e salário ----------
+-- 1) CPF e telefone no perfil
+alter table public.profiles add column if not exists cpf text;
+alter table public.profiles add column if not exists phone text;
+
+create or replace function public.valid_cpf(c text) returns boolean
+language plpgsql immutable as $$
+declare s int; d1 int; d2 int; i int;
+begin
+  if c is null or c !~ '^\d{11}$' or c ~ '^(\d)\1{10}$' then return false; end if;
+  s := 0; for i in 1..9 loop s := s + substr(c, i, 1)::int * (11 - i); end loop;
+  d1 := (s * 10) % 11; if d1 = 10 then d1 := 0; end if;
+  s := 0; for i in 1..10 loop s := s + substr(c, i, 1)::int * (12 - i); end loop;
+  d2 := (s * 10) % 11; if d2 = 10 then d2 := 0; end if;
+  return d1 = substr(c, 10, 1)::int and d2 = substr(c, 11, 1)::int;
+end;
+$$;
+
+alter table public.profiles drop constraint if exists profiles_cpf_check;
+alter table public.profiles add constraint profiles_cpf_check check (cpf is null or public.valid_cpf(cpf));
+alter table public.profiles drop constraint if exists profiles_phone_check;
+alter table public.profiles add constraint profiles_phone_check check (phone is null or phone ~ '^\d{10,11}$');
+create unique index if not exists profiles_cpf_key on public.profiles (cpf) where cpf is not null;
+
+-- A própria pessoa completa/edita nome, CPF e telefone (sem poder mexer em papel ou situação)
+create or replace function public.complete_profile(p_name text, p_cpf text, p_phone text) returns void
+language plpgsql security definer set search_path = public as $$
+declare c text := regexp_replace(coalesce(p_cpf, ''), '\D', '', 'g');
+        ph text := regexp_replace(coalesce(p_phone, ''), '\D', '', 'g');
+begin
+  if auth.uid() is null then raise exception 'Não autenticado.'; end if;
+  if not public.valid_cpf(c) then raise exception 'CPF inválido.'; end if;
+  if ph !~ '^\d{10,11}$' then raise exception 'Telefone inválido: use DDD + número.'; end if;
+  if exists (select 1 from public.profiles where cpf = c and user_id <> auth.uid()) then
+    raise exception 'Este CPF já está cadastrado em outra conta.';
+  end if;
+  update public.profiles
+     set cpf = c, phone = ph, name = coalesce(nullif(trim(p_name), ''), name)
+   where user_id = auth.uid();
+end;
+$$;
+revoke all on function public.complete_profile(text, text, text) from public, anon;
+grant execute on function public.complete_profile(text, text, text) to authenticated;
+
+-- 2) Cartões de cada pessoa
+create table if not exists public.cards (
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  key text not null check (key ~ '^[a-z0-9_]{1,40}$'),
+  name text not null check (length(trim(name)) between 1 and 40),
+  archived boolean not null default false,
+  position integer not null default 0,
+  created_at timestamptz not null default now(),
+  unique (owner, key)
+);
+
+-- 3) Salário do mês
+create table if not exists public.incomes (
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  month text not null check (month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
+  amount_cents integer not null check (amount_cents >= 0),
+  recurring boolean not null default true,
+  created_at timestamptz not null default now(),
+  unique (owner, month)
+);
+
+-- Cartão deixa de ser lista fixa
+alter table public.expenses drop constraint if exists expenses_card_check;
+alter table public.installments drop constraint if exists installments_card_check;
+alter table public.fixed_bills drop constraint if exists fixed_bills_card_check;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['cards', 'incomes'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists "dono" on public.%I', t);
+    execute format('create policy "dono" on public.%I for all to authenticated using (owner = auth.uid() and public.is_active()) with check (owner = auth.uid() and public.is_active())', t);
+    begin
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    exception when duplicate_object then null;
+    end;
+  end loop;
+end $$;
+
+-- Cadastro novo: perfil + cartão inicial "Pix/dinheiro"
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (user_id, email, name)
+  values (new.id, new.email, coalesce(nullif(new.raw_user_meta_data ->> 'name', ''),
+    nullif(new.raw_user_meta_data ->> 'full_name', ''), split_part(new.email, '@', 1)))
+  on conflict (user_id) do nothing;
+  insert into public.cards (owner, key, name, position) values (new.id, 'pix', 'Pix/dinheiro', 0)
+  on conflict do nothing;
+  return new;
+end;
+$$;
+
 
 -- >>> Depois de criar a SUA conta no app, rode esta linha com o seu e-mail
 -- para virar administrador:

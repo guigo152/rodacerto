@@ -1,7 +1,16 @@
 // Camada de dados: Supabase (cada conta vê só os próprios lançamentos) ou, se não estiver
 // configurado, armazenamento local do aparelho (somente para testar).
 
-const TABLES = { expenses: 'expenses', installments: 'installments', fixedBills: 'fixed_bills' };
+const TABLES = {
+  expenses: 'expenses', installments: 'installments', fixedBills: 'fixed_bills', cards: 'cards', incomes: 'incomes',
+};
+
+export const DEFAULT_CARDS = [
+  { key: 'sicredi', name: 'Sicredi', position: 1 },
+  { key: 'amazon', name: 'Amazon', position: 2 },
+  { key: 'bb', name: 'Banco do Brasil', position: 3 },
+  { key: 'pix', name: 'Pix/dinheiro', position: 4 },
+];
 
 const FIELDS = {
   expenses: ['description', 'amountCents', 'date', 'category', 'card'],
@@ -9,6 +18,8 @@ const FIELDS = {
     'category', 'card', 'settled', 'settledMonth'],
   fixedBills: ['description', 'amountCents', 'category', 'card', 'dueDay', 'startMonth',
     'endedMonth', 'active', 'paidMonths'],
+  cards: ['key', 'name', 'archived', 'position'],
+  incomes: ['month', 'amountCents', 'recurring'],
 };
 
 const toSnake = (k) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
@@ -32,7 +43,7 @@ const LOCAL_KEY = 'controle-gastos:dados';
 
 export class Store {
   constructor(config) {
-    this.data = { expenses: [], installments: [], fixedBills: [] };
+    this.data = { expenses: [], installments: [], fixedBills: [], cards: [], incomes: [] };
     this.listeners = new Set();
     const ok = config && config.supabaseUrl && config.supabaseAnonKey && window.supabase;
     this.mode = ok ? 'supabase' : 'local';
@@ -88,6 +99,13 @@ export class Store {
     return data ? rowToItem(data) : null;
   }
 
+  /** Grava nome, CPF e telefone da própria conta (validados também no banco). */
+  async completeProfile(name, cpf, phone) {
+    if (this.mode === 'local') return;
+    const { error } = await this.sb.rpc('complete_profile', { p_name: name, p_cpf: cpf, p_phone: phone });
+    if (error) throw new Error(friendlyError(error));
+  }
+
   /** Só para o admin: todas as pessoas cadastradas. */
   async listProfiles() {
     const { data, error } = await this.sb.from('profiles').select('*').order('created_at');
@@ -111,8 +129,12 @@ export class Store {
     if (this.mode === 'local') {
       try {
         const saved = JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null');
-        if (saved) this.data = { expenses: [], installments: [], fixedBills: [], ...saved };
+        if (saved) this.data = { expenses: [], installments: [], fixedBills: [], cards: [], incomes: [], ...saved };
       } catch { /* dados locais corrompidos: começa vazio */ }
+      if (!this.data.cards.length) {
+        this.data.cards = DEFAULT_CARDS.map((c) => ({ ...c, id: uuid(), archived: false }));
+        this.saveLocal();
+      }
       this.emit();
       return;
     }
@@ -190,7 +212,7 @@ export class Store {
   async importJson(text) {
     const parsed = JSON.parse(text);
     let count = 0;
-    for (const kind of Object.keys(TABLES)) {
+    for (const kind of ['expenses', 'installments', 'fixedBills']) {
       for (const item of parsed[kind] || []) { await this.insert(kind, item); count++; }
     }
     return count;
