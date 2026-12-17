@@ -53,10 +53,12 @@ create table if not exists public.expenses (
   owner uuid not null default auth.uid() references auth.users(id) on delete cascade,
   description text not null check (length(description) between 1 and 200),
   amount_cents integer not null check (amount_cents > 0),
-  date date not null,
+  date date,                -- vazio = sem data (conta no mês abaixo)
+  month text check (month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   category text,
   card text not null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint expenses_date_or_month check (date is not null or month is not null)
 );
 
 -- Compras parceladas

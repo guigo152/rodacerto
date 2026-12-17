@@ -34,6 +34,8 @@ function icon(name) {
     eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7c1.9 0 3.6-.6 5-1.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
     list: '<circle cx="4.5" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.4" fill="currentColor" stroke="none"/><path d="M9 6h11M9 12h11M9 18h11"/>',
     grip: '<path d="M5 9h14M5 15h14"/>',
+    home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   };
   const span = document.createElement('span');
   span.className = 'svg-icon';
@@ -94,6 +96,57 @@ const SECTIONS = [
 const allCards = () => [...(store.data.cards || [])].sort((a, b) => (a.position || 0) - (b.position || 0) || a.name.localeCompare(b.name));
 const activeCards = () => allCards().filter((c) => !c.archived);
 const LEGACY_CARD_NAMES = { sicredi: 'Sicredi', amazon: 'Amazon', bb: 'Banco do Brasil', pix: 'Pix/dinheiro' };
+const BANKS = [
+  [/nubank|\bnu\b/, 'Nu', '#820AD1', '#fff'],
+  [/sicredi/, 'Si', '#3FA110', '#fff'],
+  [/sicoob/, 'Sc', '#003641', '#C9D200'],
+  [/amazon/, 'a', '#232F3E', '#FF9900'],
+  [/banco do brasil|\bbb\b|ourocard/, 'BB', '#FCEA10', '#0038A8'],
+  [/itau/, 'it', '#EC7000', '#fff'],
+  [/santander/, 'S', '#EC0000', '#fff'],
+  [/bradesco/, 'B', '#CC092F', '#fff'],
+  [/inter\b|banco inter/, 'in', '#FF7A00', '#fff'],
+  [/\bc6\b/, 'C6', '#1F1F1F', '#fff'],
+  [/caixa/, 'CX', '#005CA9', '#fff'],
+  [/picpay/, 'PP', '#21C25E', '#fff'],
+  [/mercado ?pago/, 'MP', '#00B1EA', '#fff'],
+  [/pagbank|pagseguro/, 'PB', '#1BB99A', '#fff'],
+  [/\bxp\b/, 'XP', '#111', '#FFD400'],
+  [/btg/, 'BTG', '#0B2B5C', '#fff'],
+  [/neon/, 'Ne', '#00A5F0', '#fff'],
+  [/next/, 'nx', '#00E064', '#0A0A0A'],
+  [/original/, 'Or', '#00A857', '#fff'],
+  [/porto/, 'PS', '#0047BB', '#fff'],
+  [/will/, 'W', '#FFDD00', '#1A1A1A'],
+  [/digio/, 'Dg', '#0047BB', '#fff'],
+  [/renner/, 'R', '#E30613', '#fff'],
+  [/riachuelo/, 'Ri', '#1A1A1A', '#fff'],
+  [/pix/, 'Pix', '#32BCAD', '#fff'],
+  [/dinheiro|especie/, 'R$', '#2E7D32', '#fff'],
+  [/debito/, 'D', '#546E7A', '#fff'],
+];
+const PALETTE = ['#5B6CFF', '#E0457B', '#13A89E', '#F59E0B', '#8B5CF6', '#0EA5E9', '#EF4444', '#10B981'];
+
+/** Cores e sigla do banco pelo nome do cartão (para cartões desconhecidos: iniciais + cor fixa). */
+function bankStyle(key, name) {
+  const text = `${name || ''} ${key || ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  for (const [rx, abbr, bg, fg] of BANKS) if (rx.test(text)) return { abbr, bg, fg };
+  const words = (name || key || '?').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ]/g, ' ')
+    .split(/\s+/).filter((w) => w && !/^(cartao|de|do|da|banco|credito)$/i.test(w));
+  const abbr = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || '?').slice(0, 2)).toUpperCase();
+  let hsh = 0; for (const ch of text) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
+  return { abbr, bg: PALETTE[hsh % PALETTE.length], fg: '#fff' };
+}
+
+function bankBadge(key, { small = false } = {}) {
+  const st = bankStyle(key, cardName(key));
+  return h('span', { class: `bank-badge ${small ? 'sm' : ''}`, style: `background:${st.bg};color:${st.fg}`, 'aria-hidden': 'true' }, st.abbr);
+}
+
+function bankLabel(key, opts = {}) {
+  return h('span', { class: 'bank' }, bankBadge(key, opts), h('span', { class: 'bank-name' }, cardName(key)));
+}
+
 const cardName = (key) => (store.data.cards || []).find((c) => c.key === key)?.name || LEGACY_CARD_NAMES[key] || 'Cartão removido';
 
 const root = document.getElementById('app');
@@ -170,7 +223,8 @@ function renderLogin(mode = 'login') {
           // Conta criada: grava CPF e telefone. Se falhar, a tela de completar cadastro aparece no boot.
           await store.completeProfile(name.value.trim(), onlyDigits(cpf.value), onlyDigits(phone.value)).catch(() => {});
         } else await store.signIn(email.value.trim(), pass.value);
-        boot();
+        applyTheme(localStorage.getItem('cg:theme') || 'auto');
+boot();
       } catch (e) { err.textContent = e.message; err.hidden = false; btn.disabled = false; btn.textContent = label; }
     },
   },
@@ -228,24 +282,25 @@ function renderShell() {
     type: 'search', placeholder: 'Buscar por descrição', class: 'search', value: state.search,
     oninput: (e) => { state.search = e.target.value; renderContent(); },
   });
-  const eye = h('button', {
-    class: 'icon-btn', id: 'eye-btn',
-    onclick: () => { state.hide = !state.hide; localStorage.setItem('cg:hide', state.hide ? '1' : '0'); renderContent(); },
-  });
   const header = h('header', { class: 'topbar' },
     h('div', { class: 'title-row' },
-      h('button', { class: 'icon-btn menu-btn', 'aria-label': 'Menu', onclick: openMenu }, icon('list')),
       h('h1', { id: 'section-title' }),
-      store.mode === 'local' ? h('span', { class: 'badge warn' }, 'modo local') : null,
-      eye),
+      store.mode === 'local' ? h('span', { class: 'badge warn' }, 'modo local') : null),
     h('div', { class: 'month-nav', id: 'month-nav' },
       h('button', { class: 'icon-btn', 'aria-label': 'Mês anterior', onclick: () => changeMonth(-1) }, '‹'),
       h('button', { class: 'month-label', id: 'month-label', onclick: () => { state.month = currentMonth(); renderContent(); } }),
       h('button', { class: 'icon-btn', 'aria-label': 'Próximo mês', onclick: () => changeMonth(1) }, '›')),
     h('div', { class: 'search-row', id: 'search-row' }, search));
 
-  const fab = h('button', { class: 'fab', id: 'fab', 'aria-label': 'Novo lançamento', onclick: openNewChooser }, '+');
-  root.replaceChildren(header, h('main', { id: 'content' }), fab);
+  const navBtn = (id, ic, label, onclick) => h('button', { class: 'nav-btn', id, 'aria-label': label, onclick },
+    icon(ic), h('span', { class: 'nav-label' }, label));
+  const bar = h('nav', { class: 'bottombar' },
+    navBtn('nav-home', 'home', 'Início', () => goTo('resumo')),
+    navBtn('nav-menu', 'list', 'Menu', openMenu),
+    h('button', { class: 'nav-add', 'aria-label': 'Novo lançamento', onclick: openNewChooser }, '+'),
+    navBtn('nav-eye', 'eye', 'Ocultar', () => { state.hide = !state.hide; localStorage.setItem('cg:hide', state.hide ? '1' : '0'); renderContent(); }),
+    navBtn('nav-gear', 'gear', 'Ajustes', () => { closeSheet(); openSettings(); }));
+  root.replaceChildren(header, h('main', { id: 'content' }), bar);
   renderContent();
 }
 
@@ -265,7 +320,6 @@ function menuItems() {
     ...SECTIONS.filter((x) => !x.admin || state.me.role === 'admin')
       .map((x) => ({ id: x.id, label: x.label, run: () => goTo(x.id) })),
     { id: 'salario', label: 'Salário do mês', run: () => { closeSheet(); openSalary(); } },
-    { id: 'conta', label: 'Minha conta e backup', run: () => { closeSheet(); openSettings(); } },
   ];
   let saved = [];
   try { saved = JSON.parse(localStorage.getItem(menuOrderKey()) || '[]'); } catch { saved = []; }
@@ -287,8 +341,7 @@ function openMenu() {
   const panel = h('div', { class: 'menu-panel', role: 'menu' },
     h('div', { class: 'menu-head' }, h('strong', {}, state.me.name), state.me.email ? h('span', { class: 'muted small' }, state.me.email) : null),
     list,
-    h('div', { class: 'menu-hint' }, 'Segure um item e arraste para mudar a ordem'),
-    store.mode === 'supabase' ? h('button', { class: 'menu-item danger', role: 'menuitem', onclick: async () => { await store.signOut(); location.reload(); } }, 'Sair') : null);
+    h('div', { class: 'menu-hint' }, 'Segure um item e arraste para mudar a ordem'));
   const backdrop = h('div', { class: 'backdrop menu-backdrop', id: 'sheet', onclick: (e) => { if (e.target === backdrop) closeSheet(); } }, panel);
   document.body.append(backdrop);
   requestAnimationFrame(() => backdrop.classList.add('show'));
@@ -380,12 +433,13 @@ function renderContent() {
   if (state.tab === 'admin' && state.me.role !== 'admin') state.tab = 'resumo';
   $('#month-label').textContent = monthLabel(state.month) + (state.month === currentMonth() ? '' : ' ↺');
   $('#section-title').textContent = (SECTIONS.find((x) => x.id === state.tab) || SECTIONS[0]).label;
-  const eye = $('#eye-btn');
-  eye.replaceChildren(icon(state.hide ? 'eyeOff' : 'eye'));
+  const eye = $('#nav-eye');
+  eye.replaceChildren(icon(state.hide ? 'eyeOff' : 'eye'), h('span', { class: 'nav-label' }, state.hide ? 'Mostrar' : 'Ocultar'));
   eye.setAttribute('aria-label', state.hide ? 'Mostrar valores' : 'Ocultar valores');
+  $('#nav-home').classList.toggle('active', state.tab === 'resumo');
+  $('#nav-menu').classList.toggle('active', state.tab !== 'resumo');
   const noData = ['audio', 'admin', 'cartoes'].includes(state.tab);
   $('#search-row').hidden = noData;
-  $('#fab').hidden = noData;
   $('#month-nav').hidden = state.tab === 'admin' || state.tab === 'cartoes';
   let view;
   switch (state.tab) {
@@ -452,7 +506,7 @@ function summaryView(person) {
     h('h2', {}, 'Por cartão'),
     h('table', { class: 'sheet' }, h('tbody', {},
       Object.keys(s.byCard).map((key) => h('tr', { class: s.byCard[key] ? '' : 'zero' },
-        h('td', {}, cardName(key)), h('td', { class: 'num' }, fmtBRL(s.byCard[key]))))),
+        h('td', {}, bankLabel(key)), h('td', { class: 'num' }, fmtBRL(s.byCard[key]))))),
     h('tfoot', {}, h('tr', {}, h('th', {}, 'Total'), h('th', { class: 'num' }, fmtBRL(s.totals.total)))))));
 
   wrap.append(upcomingCard(person));
@@ -519,11 +573,11 @@ function entryRow(r) {
   } else if (r.kind === 'parcela') {
     sub = [`parcela ${r.number}/${it.totalInstallments}`, ` · termina ${monthLabel(lastMonthOf(it), { short: true })}`];
   } else {
-    sub = [dateLabel(it.date), it.category ? ` · ${it.category}` : ''];
+    sub = [it.date ? dateLabel(it.date) : 'sem data', it.category ? ` · ${it.category}` : ''];
   }
   return h('tr', { class: 'entry', onclick: () => openEdit(r.kind === 'fixo' ? 'fixedBills' : r.kind === 'parcela' ? 'installments' : 'expenses', it) },
     h('td', {}, h('div', { class: 'desc' }, it.description), h('div', { class: 'sub' }, sub)),
-    h('td', { class: 'card-cell' }, cardName(it.card)),
+    h('td', { class: 'card-cell' }, bankLabel(it.card, { small: true })),
     h('td', { class: 'num' }, fmtBRL(r.amount)));
 }
 
@@ -803,15 +857,15 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
   const desc = h('input', { type: 'text', value: initial.description || '', placeholder: 'Ex.: Mercado, Netflix, Tênis', autocapitalize: 'sentences' });
   const cat = categorySelect(initial.category);
   // Cartões ativos da pessoa (+ o do lançamento, se ele foi removido depois)
-  const cardOpts = activeCards().map((c) => [c.key, c.name]);
-  if (initial.card && !cardOpts.some(([k]) => k === initial.card)) cardOpts.push([initial.card, cardName(initial.card)]);
+  const cardOpts = activeCards().map((c) => [c.key, bankLabel(c.key, { small: true })]);
+  if (initial.card && !cardOpts.some(([k]) => k === initial.card)) cardOpts.push([initial.card, bankLabel(initial.card, { small: true })]);
   const card = segmented('card', cardOpts, initial.card ?? null);
   const addCardBtn = h('button', {
     type: 'button', class: 'btn small add-card',
     onclick: async () => {
       const created = await promptNewCard();
       if (!created) return;
-      const btn = h('button', { type: 'button', 'data-value': created.key, role: 'radio' }, created.name);
+      const btn = h('button', { type: 'button', 'data-value': created.key, role: 'radio' }, bankLabel(created.key, { small: true }));
       btn.addEventListener('click', () => {
         card.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b === btn); b.setAttribute('aria-checked', String(b === btn)); });
         card.dataset.value = created.key;
@@ -827,9 +881,22 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
 
   if (kind === 'expenses') {
     const amount = h('input', { type: 'text', inputmode: 'decimal', placeholder: '0,00', value: centsToInput(initial.amountCents) });
-    const date = h('input', { type: 'date', value: initial.date || today() });
-    fields.push(field('Valor (R$)', amount), field('Data', date));
-    get.values = () => ({ amountCents: parseBRL(amount.value), date: date.value });
+    const noDate = existing ? !existing.date : !!initial.noDate;
+    const date = h('input', { type: 'date', value: initial.date || (state.month === currentMonth() ? today() : `${state.month}-01`) });
+    const month = h('input', { type: 'month', value: initial.month || (initial.date || '').slice(0, 7) || state.month });
+    const dateWrap = field('Data', date);
+    const monthWrap = field('Mês', month, 'Para contas sem dia certo, como água e luz.');
+    const dateSel = segmented('has-date', [['date', 'Com data'], ['nodate', 'Sem data']], noDate ? 'nodate' : 'date', (v) => {
+      dateWrap.hidden = v !== 'date'; monthWrap.hidden = v === 'date';
+    });
+    dateWrap.hidden = noDate; monthWrap.hidden = !noDate;
+    fields.push(field('Valor (R$)', amount), field('Quando', dateSel), dateWrap, monthWrap);
+    get.values = () => {
+      const has = dateSel.dataset.value === 'date';
+      return has
+        ? { amountCents: parseBRL(amount.value), date: date.value || null, month: date.value ? date.value.slice(0, 7) : null, _needDate: true }
+        : { amountCents: parseBRL(amount.value), date: null, month: month.value || null, _needMonth: true };
+    };
   }
 
   if (kind === 'installments') {
@@ -908,12 +975,13 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
         if (!item.installmentCents) problems.push('valor');
         if (!/^\d{4}-\d{2}$/.test(item.firstMonth || '')) problems.push('mês da 1ª parcela');
       } else if (!item.amountCents) problems.push('valor');
-      if (kind === 'expenses' && !item.date) problems.push('data');
+      if (kind === 'expenses' && item._needDate && !item.date) problems.push('data');
+      if (kind === 'expenses' && item._needMonth && !/^\d{4}-\d{2}$/.test(item.month || '')) problems.push('mês');
       if (kind === 'fixedBills' && !/^\d{4}-\d{2}$/.test(item.startMonth || '')) problems.push('mês de início');
       if (!item.card) problems.push(kind === 'fixedBills' ? 'forma de pagamento' : 'cartão');
       if (!item.category) problems.push('categoria');
       if (problems.length) { err.textContent = `Falta preencher: ${problems.join(', ')}.`; err.hidden = false; err.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
-      delete item._invalidAmount;
+      delete item._invalidAmount; delete item._needDate; delete item._needMonth;
       submit.disabled = true;
       try {
         if (existing) await store.update(kind, existing.id, item);
@@ -957,7 +1025,7 @@ function openNewChooser() {
   if (defaultKind === 'fixedBills') return go('fixedBills', 'Novo gasto fixo');
   openSheet('Novo lançamento',
     h('div', { class: 'chooser' },
-      h('button', { class: 'choice', onclick: () => go('expenses', 'Novo gasto avulso') }, h('strong', {}, 'Gasto avulso'), h('span', {}, 'Compra única, com data')),
+      h('button', { class: 'choice', onclick: () => go('expenses', 'Novo gasto avulso') }, h('strong', {}, 'Gasto avulso'), h('span', {}, 'Compra única, com ou sem data')),
       h('button', { class: 'choice', onclick: () => go('installments', 'Nova compra parcelada') }, h('strong', {}, 'Compra parcelada'), h('span', {}, 'Nova ou já em andamento')),
       h('button', { class: 'choice', onclick: () => go('fixedBills', 'Novo gasto fixo') }, h('strong', {}, 'Gasto fixo mensal'), h('span', {}, 'Repete todo mês, sem data')),
       h('button', { class: 'choice', onclick: () => { closeSheet(); state.tab = 'audio'; renderContent(); } }, h('strong', {}, 'Por áudio'), h('span', {}, 'Fale e confira antes de salvar'))));
@@ -1063,7 +1131,7 @@ function cardsView() {
     active.length ? active.map((c) => {
       const n = used(c.key);
       return h('div', { class: 'item' },
-        h('div', { class: 'item-head' }, h('strong', {}, c.name), h('span', { class: 'muted small' }, n ? `${n} lançamento${n === 1 ? '' : 's'}` : 'sem uso')),
+        h('div', { class: 'item-head' }, h('strong', {}, bankLabel(c.key)), h('span', { class: 'muted small' }, n ? `${n} lançamento${n === 1 ? '' : 's'}` : 'sem uso')),
         h('div', { class: 'row-actions' },
           h('button', {
             class: 'btn small',
@@ -1086,7 +1154,7 @@ function cardsView() {
     wrap.append(h('section', { class: 'card' },
       h('h2', {}, 'Removidos ', h('span', { class: 'count' }, `(${removed.length})`)),
       removed.map((c) => h('div', { class: 'item dim' },
-        h('div', { class: 'item-head' }, h('strong', {}, c.name),
+        h('div', { class: 'item-head' }, h('strong', {}, bankLabel(c.key)),
           h('button', {
             class: 'btn small',
             onclick: async () => { try { await store.update('cards', c.id, { archived: false }); toast('Cartão de volta.'); } catch (e) { toast(e.message, 'error'); } },
@@ -1136,9 +1204,20 @@ function adminView() {
   return wrap;
 }
 
+// ---------- Tema (claro/escuro) ----------
+
+function applyTheme(t) {
+  if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+  localStorage.setItem('cg:theme', t || 'auto');
+  const dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0e1412' : '#0f766e');
+}
+
 // ---------- Ajustes ----------
 
 function openSettings() {
+  const me = state.me;
   const fileInput = h('input', {
     type: 'file', accept: 'application/json,.json', hidden: true,
     onchange: async (e) => {
@@ -1149,37 +1228,52 @@ function openSettings() {
       catch (err) { toast(`Falha ao importar: ${err.message}`, 'error'); }
     },
   });
-  openSheet('Minha conta',
-    h('p', { class: 'muted small' }, store.mode === 'local'
-      ? 'Modo local: os dados ficam só neste aparelho e NÃO são compartilhados. Configure o Supabase (veja o LEIAME) para usar a dois.'
-      : 'Seus dados ficam salvos na nuvem (Supabase). Só você vê os seus lançamentos.'),
-    h('p', {}, h('strong', {}, state.me.name), state.me.role === 'admin' ? ' · administrador' : ''),
-    store.mode === 'supabase' ? h('p', { class: 'muted small' },
-      state.me.email || '', h('br'),
-      `Celular: ${state.me.phone ? fmtPhone(state.me.phone) : '—'} · CPF: ${state.me.cpf ? `***.${fmtCPF(state.me.cpf).slice(4, 11)}-**` : '—'}`) : null,
-    h('div', { class: 'sheet-actions' },
-      store.mode === 'supabase' ? h('button', {
-        class: 'btn',
-        onclick: () => openSheet('Meus dados', renderCompleteProfile(state.me, {
+  const initials = (me.name || '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+  const theme = localStorage.getItem('cg:theme') || 'auto';
+
+  openSheet('Configurações',
+    h('div', { class: 'settings-group' },
+      h('h3', {}, 'Perfil'),
+      h('div', { class: 'profile-row' },
+        h('div', { class: 'avatar' }, initials),
+        h('div', {}, h('strong', {}, me.name), me.role === 'admin' ? h('div', { class: 'muted small' }, 'Administrador') : null)),
+      store.mode === 'supabase' ? h('div', { class: 'kv' },
+        h('span', {}, 'E-mail'), h('span', {}, me.email || '—'),
+        h('span', {}, 'Celular'), h('span', {}, me.phone ? fmtPhone(me.phone) : '—'),
+        h('span', {}, 'CPF'), h('span', {}, me.cpf ? `***.${fmtCPF(me.cpf).slice(4, 11)}-**` : '—')) : null,
+      store.mode === 'supabase' ? h('div', { class: 'row-actions' }, h('button', {
+        class: 'btn small',
+        onclick: () => openSheet('Editar meus dados', renderCompleteProfile(state.me, {
           inSheet: true,
           onDone: async () => { state.me = await store.getMyProfile(); closeSheet(); toast('Dados atualizados.'); },
         })),
-      }, 'Editar meus dados') : null,
-      h('button', {
-        class: 'btn',
-        onclick: async () => {
-          const blob = new Blob([store.exportJson()], { type: 'application/json' });
-          const name = `controle-gastos-${today()}.json`;
-          const file = new File([blob], name, { type: 'application/json' });
-          if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            try { await navigator.share({ files: [file], title: 'Backup Controle de Gastos' }); return; } catch { /* cancelado */ }
-          }
-          const a = h('a', { href: URL.createObjectURL(blob), download: name });
-          document.body.append(a); a.click(); a.remove();
-        },
-      }, 'Exportar backup (JSON)'),
-      h('button', { class: 'btn', onclick: () => fileInput.click() }, 'Importar backup'), fileInput,
-      store.mode === 'supabase' ? h('button', { class: 'btn danger', onclick: async () => { await store.signOut(); closeSheet(); location.reload(); } }, 'Sair da conta') : null));
+      }, 'Editar meus dados')) : null),
+    h('div', { class: 'settings-group' },
+      h('h3', {}, 'Aparência'),
+      segmented('theme', [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']], theme, (v) => applyTheme(v)),
+      h('p', { class: 'muted small' }, 'Automático segue o modo claro/escuro do iPhone.')),
+    h('div', { class: 'settings-group' },
+      h('h3', {}, 'Dados'),
+      h('p', { class: 'muted small' }, store.mode === 'local'
+        ? 'Modo local: os dados ficam só neste aparelho.'
+        : 'Seus dados ficam salvos na nuvem. Só você vê os seus lançamentos.'),
+      h('div', { class: 'row-actions' },
+        h('button', {
+          class: 'btn small',
+          onclick: async () => {
+            const blob = new Blob([store.exportJson()], { type: 'application/json' });
+            const name = `controle-gastos-${today()}.json`;
+            const file = new File([blob], name, { type: 'application/json' });
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+              try { await navigator.share({ files: [file], title: 'Backup Controle de Gastos' }); return; } catch { /* cancelado */ }
+            }
+            const a = h('a', { href: URL.createObjectURL(blob), download: name });
+            document.body.append(a); a.click(); a.remove();
+          },
+        }, 'Exportar backup'),
+        h('button', { class: 'btn small', onclick: () => fileInput.click() }, 'Importar backup'), fileInput)),
+    store.mode === 'supabase' ? h('div', { class: 'sheet-actions' },
+      h('button', { class: 'btn danger', onclick: async () => { await store.signOut(); closeSheet(); location.reload(); } }, 'Sair da conta')) : null);
 }
 
 // ---------- Service worker (instalação como app) ----------
