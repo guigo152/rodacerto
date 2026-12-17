@@ -65,7 +65,7 @@ const fmtPhone = (v) => {
 const maskInput = (input, fmt) => input.addEventListener('input', () => { input.value = fmt(input.value); });
 
 function toast(msg, kind = 'ok') {
-  document.querySelectorAll('.toast').forEach((t) => t.remove());
+  document.querySelectorAll('.toast:not(.update)').forEach((t) => t.remove());
   const el = h('div', { class: `toast ${kind}` }, msg);
   document.body.append(el);
   setTimeout(() => el.classList.add('show'), 10);
@@ -156,35 +156,81 @@ const root = document.getElementById('app');
 let booted = false;
 
 async function boot() {
-  root.replaceChildren(h('div', { class: 'center muted' }, 'Carregando…'));
   const user = await store.getUser().catch(() => null);
   if (!user) return renderLogin();
-  let profile = null;
-  try { profile = await store.getMyProfile(); } catch (e) { profile = null; }
-  if (!profile || profile.status !== 'ativo') {
-    root.replaceChildren(h('div', { class: 'center' }, h('div', { class: 'card login' },
-      h('h1', {}, profile ? 'Conta bloqueada' : 'Conta não encontrada'),
-      h('p', { class: 'muted' }, profile
-        ? 'Sua conta foi bloqueada pelo administrador. Fale com ele para liberar.'
-        : 'Não consegui carregar a sua conta. Verifique a internet e tente de novo.'),
-      h('button', { class: 'btn primary block', onclick: boot }, 'Tentar de novo'),
-      h('button', { class: 'btn block', onclick: async () => { await store.signOut(); location.reload(); } }, 'Sair'))));
+
+  // Abre na hora com a última cópia salva no aparelho e atualiza em segundo plano.
+  const cached = store.readCache(user.id);
+  if (cached && usable(cached.profile)) {
+    state.me = cached.profile;
+    store.profile = cached.profile;
+    store.data = cached.data;
+    if (state.tab === 'admin' && state.me.role !== 'admin') state.tab = 'resumo';
+    startLive();
+    renderShell();
+    refresh();
     return;
   }
+
+  root.replaceChildren(h('div', { class: 'center muted' }, 'Carregando…'));
+  let profile = null;
+  let loadError = null;
+  // Perfil e lançamentos vêm ao mesmo tempo (antes era um depois do outro).
+  await Promise.all([
+    store.getMyProfile().then((p) => { profile = p; }, () => { profile = null; }),
+    store.load().catch((e) => { loadError = e; }),
+  ]);
+  if (!profile || profile.status !== 'ativo') return renderBlocked(profile);
   state.me = profile;
   if (store.mode === 'supabase' && (!profile.cpf || !profile.phone)) return renderCompleteProfile(profile);
   if (state.tab === 'admin' && profile.role !== 'admin') state.tab = 'resumo';
-  try {
-    await store.load();
-  } catch (e) {
+  if (loadError) {
     root.replaceChildren(h('div', { class: 'center' },
-      h('p', {}, 'Não foi possível carregar os dados.'), h('p', { class: 'muted' }, e.message),
+      h('p', {}, 'Não foi possível carregar os dados.'), h('p', { class: 'muted' }, loadError.message),
       h('button', { class: 'btn primary', onclick: boot }, 'Tentar de novo'),
       h('button', { class: 'btn', onclick: async () => { await store.signOut(); location.reload(); } }, 'Sair')));
     return;
   }
-  if (!booted) { booted = true; store.subscribe(); store.onChange(() => renderContent()); }
+  store.saveCache();
+  startLive();
   renderShell();
+}
+
+const usable = (p) => p && p.status === 'ativo' && (store.mode !== 'supabase' || (p.cpf && p.phone));
+
+function startLive() {
+  if (booted) return;
+  booted = true;
+  store.subscribe();
+  store.onChange(() => renderContent());
+}
+
+/** Busca perfil e dados atualizados sem travar a tela (usado ao abrir com a cópia salva). */
+async function refresh() {
+  try {
+    const [profile] = await Promise.all([store.getMyProfile(), store.load()]);
+    if (!usable(profile)) {
+      store.clearCache();
+      if (profile && profile.status === 'ativo') return renderCompleteProfile(profile);
+      return renderBlocked(profile);
+    }
+    const roleChanged = profile.role !== state.me.role;
+    state.me = profile;
+    store.saveCache();
+    if (roleChanged) renderShell(); else renderContent();
+  } catch {
+    // Sem internet: continua mostrando a cópia salva; atualiza quando a rede voltar.
+  }
+}
+
+function renderBlocked(profile) {
+  root.replaceChildren(h('div', { class: 'center' }, h('div', { class: 'card login' },
+    h('h1', {}, profile ? 'Conta bloqueada' : 'Conta não encontrada'),
+    h('p', { class: 'muted' }, profile
+      ? 'Sua conta foi bloqueada pelo administrador. Fale com ele para liberar.'
+      : 'Não consegui carregar a sua conta. Verifique a internet e tente de novo.'),
+    h('button', { class: 'btn primary block', onclick: boot }, 'Tentar de novo'),
+    h('button', { class: 'btn block', onclick: async () => { await store.signOut(); location.reload(); } }, 'Sair'))));
 }
 
 function renderLogin(mode = 'login') {
@@ -1280,6 +1326,15 @@ function openSettings() {
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+  // O app abre com os arquivos já salvos; se o servidor tiver versão nova, oferece atualizar.
+  let offered = false;
+  navigator.serviceWorker.addEventListener('message', (ev) => {
+    if (!ev.data || ev.data.type !== 'app-updated' || offered) return;
+    offered = true;
+    const el = h('div', { class: 'toast update show' }, 'Nova versão do app',
+      h('button', { class: 'btn small', onclick: () => location.reload() }, 'Atualizar'));
+    document.body.append(el);
+  });
 }
 
 boot();

@@ -55,13 +55,40 @@ export class Store {
   }
 
   onChange(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
-  emit() { for (const fn of this.listeners) fn(this.data); }
+  emit() { this.saveCache(); for (const fn of this.listeners) fn(this.data); }
+
+  // ---------- Cópia no aparelho (abre o app na hora) ----------
+  // Guarda a última versão dos dados no próprio celular, para a tela aparecer
+  // imediatamente; os dados atualizados chegam da nuvem logo em seguida.
+
+  cacheKey() { return this.uid ? `cg:cache:${this.uid}` : null; }
+
+  readCache(uid) {
+    if (this.mode === 'local') return null;
+    try {
+      const c = JSON.parse(localStorage.getItem(`cg:cache:${uid}`) || 'null');
+      return c && c.v === 1 && c.profile && c.data ? c : null;
+    } catch { return null; }
+  }
+
+  saveCache() {
+    const key = this.cacheKey();
+    if (!key || this.mode === 'local' || !this.profile) return;
+    try { localStorage.setItem(key, JSON.stringify({ v: 1, profile: this.profile, data: this.data })); } catch { /* sem espaço: ignora */ }
+  }
+
+  clearCache() {
+    try {
+      Object.keys(localStorage).filter((k) => k.startsWith('cg:cache:')).forEach((k) => localStorage.removeItem(k));
+    } catch { /* ignora */ }
+  }
 
   // ---------- Autenticação ----------
 
   async getUser() {
     if (this.mode === 'local') return { email: 'local' };
     const { data } = await this.sb.auth.getSession();
+    this.uid = data.session ? data.session.user.id : null;
     return data.session ? data.session.user : null;
   }
 
@@ -92,11 +119,14 @@ export class Store {
   /** Perfil da conta logada: { userId, email, name, role, status }. */
   async getMyProfile() {
     if (this.mode === 'local') return { userId: 'local', email: '', name: 'Você', role: 'user', status: 'ativo' };
-    const { data: { user } } = await this.sb.auth.getUser();
-    if (!user) return null;
-    const { data, error } = await this.sb.from('profiles').select('*').eq('user_id', user.id).maybeSingle();
+    // Usa a sessão já salva no aparelho (sem ida extra ao servidor de login).
+    const { data: { session } } = await this.sb.auth.getSession();
+    if (!session) return null;
+    this.uid = session.user.id;
+    const { data, error } = await this.sb.from('profiles').select('*').eq('user_id', session.user.id).maybeSingle();
     if (error) throw new Error(friendlyError(error));
-    return data ? rowToItem(data) : null;
+    this.profile = data ? rowToItem(data) : null;
+    return this.profile;
   }
 
   /** Grava nome, CPF e telefone da própria conta (validados também no banco). */
@@ -119,6 +149,8 @@ export class Store {
   }
 
   async signOut() {
+    this.clearCache();
+    this.profile = null;
     if (this.channel) await this.sb.removeChannel(this.channel);
     if (this.mode === 'supabase') await this.sb.auth.signOut();
   }
