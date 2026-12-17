@@ -13,7 +13,7 @@ export const DEFAULT_CARDS = [
 ];
 
 const FIELDS = {
-  expenses: ['description', 'amountCents', 'date', 'category', 'card'],
+  expenses: ['description', 'amountCents', 'date', 'month', 'category', 'card'],
   installments: ['description', 'totalCents', 'installmentCents', 'totalInstallments', 'firstMonth',
     'category', 'card', 'settled', 'settledMonth'],
   fixedBills: ['description', 'amountCents', 'category', 'card', 'dueDay', 'startMonth',

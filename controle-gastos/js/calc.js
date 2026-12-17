@@ -135,7 +135,8 @@ export function fixedInMonth(f, m) {
   return f.startMonth <= m && (!f.endedMonth || m < f.endedMonth);
 }
 
-export const expenseInMonth = (e, m) => (e.date || '').slice(0, 7) === m;
+/** Avulso conta no mês da data; sem data, no mês informado (ex.: água e luz). */
+export const expenseInMonth = (e, m) => (e.date ? e.date.slice(0, 7) : e.month) === m;
 
 function personMatches(itemPerson, filter) {
   return !filter || itemPerson === filter;
@@ -162,7 +163,7 @@ export function monthSummary(data, m, person = null) {
   const avulsos = data.expenses
     .filter((e) => expenseInMonth(e, m) && personMatches(e.person, person))
     .map((e) => ({ kind: 'avulso', item: e, amount: e.amountCents }))
-    .sort((a, b) => b.item.date.localeCompare(a.item.date));
+    .sort((a, b) => (b.item.date || '').localeCompare(a.item.date || ''));
 
   const sum = (arr) => arr.reduce((s, r) => s + r.amount, 0);
   const totals = { fixed: sum(fixed), inst: sum(inst), avulso: sum(avulsos) };
