@@ -1,6 +1,7 @@
-// Service worker: abre o app mesmo sem internet (os dados vêm do Supabase quando houver rede).
-// Rede primeiro para os arquivos do app, para que atualizações apareçam logo.
-const CACHE = 'controle-gastos-v7';
+// Service worker: o app abre na hora com os arquivos já salvos no aparelho e, ao mesmo
+// tempo, confere no servidor se há versão nova. Se houver, ela é baixada em segundo plano
+// e o app mostra "Nova versão do app — Atualizar" (ou ela já entra na próxima abertura).
+const CACHE = 'controle-gastos-v8';
 const SHELL = [
   './', './index.html', './styles.css', './config.js', './manifest.webmanifest',
   './vendor/supabase.js', './js/app.js', './js/calc.js', './js/parser.js', './js/store.js',
@@ -8,7 +9,10 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' ignora o cache do navegador, para não guardar arquivos antigos
+  e.waitUntil(caches.open(CACHE)
+    .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -17,16 +21,47 @@ self.addEventListener('activate', (e) => {
     .then(() => self.clients.claim()));
 });
 
+const version = (res) => res && (res.headers.get('etag') || res.headers.get('last-modified'));
+
+// Ao achar versão nova, baixa o app inteiro de uma vez (evita misturar arquivos antigos e novos).
+let updating = null;
+function updateAll() {
+  updating = updating || caches.open(CACHE)
+    .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+    .then(notifyUpdate)
+    .catch(() => {})
+    .finally(() => { updating = null; });
+  return updating;
+}
+
+async function notifyUpdate() {
+  const clients = await self.clients.matchAll({ type: 'window' });
+  clients.forEach((c) => c.postMessage({ type: 'app-updated' }));
+}
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
-  // cache: 'no-cache' faz o iPhone conferir sempre a versão nova no servidor
-  e.respondWith(
-    fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
-      .then((res) => {
-        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
-        return res;
-      })
-      .catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html'))),
-  );
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  const isPage = req.mode === 'navigate';
+  // A página guarda-se como './' (o retorno do login do Google traz ?code=... ou #...)
+  const key = isPage ? new Request(new URL('./', self.registration.scope).href) : new Request(url.origin + url.pathname);
+
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const hit = await cache.match(key);
+    const fresh = fetch(key.url, { cache: 'no-cache', credentials: 'same-origin' }).then(async (res) => {
+      if (res.ok) {
+        const changed = hit && version(hit) && version(res) && version(hit) !== version(res);
+        await cache.put(key, res.clone());
+        if (changed) await updateAll();
+      }
+      return res;
+    });
+    if (hit) {
+      e.waitUntil(fresh.catch(() => {}));
+      return hit;
+    }
+    return fresh.catch(async () => (await cache.match(new URL('./', self.registration.scope).href)) || Response.error());
+  })());
 });
