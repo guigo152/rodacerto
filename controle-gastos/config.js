@@ -5,4 +5,6 @@
 window.APP_CONFIG = {
   supabaseUrl: 'https://guctnpmsmazhewmvqiqo.supabase.co',
   supabaseAnonKey: 'sb_publishable_Ig1iK9YMdqVvYvEKzxbqKg_NgiBlv2f',
+  // Número do robô de WhatsApp (só dígitos, com 55 + DDD). Vazio = recurso escondido.
+  whatsappNumber: '',
 };

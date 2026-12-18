@@ -213,3 +213,100 @@ $$;
 -- >>> Depois de criar a SUA conta no app, rode esta linha com o seu e-mail
 -- para virar administrador:
 -- update public.profiles set role = 'admin' where email = 'seu-email@exemplo.com';
+
+-- ============================================================
+-- Robô de WhatsApp (função supabase/functions/whatsapp)
+-- ============================================================
+create table if not exists public.whatsapp_links (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  wa_phone text not null unique,
+  linked_at timestamptz not null default now(),
+  pending jsonb,
+  pending_at timestamptz,
+  last_kind text,
+  last_id uuid
+);
+alter table public.whatsapp_links enable row level security;
+drop policy if exists wa_links_select on public.whatsapp_links;
+create policy wa_links_select on public.whatsapp_links for select to authenticated using (user_id = auth.uid());
+drop policy if exists wa_links_delete on public.whatsapp_links;
+create policy wa_links_delete on public.whatsapp_links for delete to authenticated using (user_id = auth.uid());
+-- sem política de insert/update: só a função do robô (service role) grava
+
+create table if not exists public.whatsapp_codes (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  code_hash text not null,
+  expires_at timestamptz not null
+);
+alter table public.whatsapp_codes enable row level security;
+
+create table if not exists public.whatsapp_attempts (
+  wa_phone text primary key,
+  fails int not null default 0,
+  window_start timestamptz not null default now()
+);
+alter table public.whatsapp_attempts enable row level security;
+
+create table if not exists public.whatsapp_seen (
+  msg_id text primary key,
+  seen_at timestamptz not null default now()
+);
+alter table public.whatsapp_seen enable row level security;
+
+-- Gera o código de 6 números (vale 10 minutos, guarda só o hash)
+create or replace function public.whatsapp_new_code() returns text
+language plpgsql security definer set search_path = public, extensions as $$
+declare c text; tries int := 0;
+begin
+  if auth.uid() is null or not public.is_active() then raise exception 'Conta sem acesso.'; end if;
+  delete from whatsapp_codes where expires_at < now();
+  delete from whatsapp_seen where seen_at < now() - interval '7 days';
+  loop
+    c := lpad(((('x' || encode(gen_random_bytes(4), 'hex'))::bit(32)::bigint) % 1000000)::text, 6, '0');
+    exit when not exists (select 1 from whatsapp_codes where code_hash = encode(digest(c, 'sha256'), 'hex') and user_id <> auth.uid());
+    tries := tries + 1;
+    if tries > 5 then raise exception 'Tente de novo.'; end if;
+  end loop;
+  insert into whatsapp_codes (user_id, code_hash, expires_at)
+  values (auth.uid(), encode(digest(c, 'sha256'), 'hex'), now() + interval '10 minutes')
+  on conflict (user_id) do update set code_hash = excluded.code_hash, expires_at = excluded.expires_at;
+  return c;
+end $$;
+revoke all on function public.whatsapp_new_code() from public, anon;
+grant execute on function public.whatsapp_new_code() to authenticated;
+
+-- Vincula o número que mandou o código (chamada só pelo robô)
+create or replace function public.whatsapp_link(p_phone text, p_code text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare a whatsapp_attempts; u uuid; nm text; other uuid;
+begin
+  select * into a from whatsapp_attempts where wa_phone = p_phone;
+  if found and a.window_start > now() - interval '1 hour' and a.fails >= 5 then
+    return jsonb_build_object('ok', false, 'error', 'limite');
+  end if;
+  select user_id into u from whatsapp_codes
+   where code_hash = encode(digest(p_code, 'sha256'), 'hex') and expires_at > now();
+  if u is null then
+    insert into whatsapp_attempts (wa_phone, fails, window_start) values (p_phone, 1, now())
+    on conflict (wa_phone) do update set
+      fails = case when whatsapp_attempts.window_start > now() - interval '1 hour' then whatsapp_attempts.fails + 1 else 1 end,
+      window_start = case when whatsapp_attempts.window_start > now() - interval '1 hour' then whatsapp_attempts.window_start else now() end;
+    return jsonb_build_object('ok', false, 'error', 'codigo');
+  end if;
+  if not exists (select 1 from profiles where user_id = u and status = 'ativo') then
+    return jsonb_build_object('ok', false, 'error', 'bloqueado');
+  end if;
+  select user_id into other from whatsapp_links where wa_phone = p_phone;
+  if other is not null and other <> u then
+    return jsonb_build_object('ok', false, 'error', 'outro');
+  end if;
+  delete from whatsapp_codes where user_id = u;
+  delete from whatsapp_attempts where wa_phone = p_phone;
+  insert into whatsapp_links (user_id, wa_phone) values (u, p_phone)
+  on conflict (user_id) do update set wa_phone = excluded.wa_phone, linked_at = now(),
+    pending = null, pending_at = null, last_kind = null, last_id = null;
+  select name into nm from profiles where user_id = u;
+  return jsonb_build_object('ok', true, 'name', nm);
+end $$;
+revoke all on function public.whatsapp_link(text, text) from public, anon, authenticated;
+grant execute on function public.whatsapp_link(text, text) to service_role;

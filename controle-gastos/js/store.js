@@ -148,6 +148,27 @@ export class Store {
     if (error) throw new Error(friendlyError(error));
   }
 
+  // ---------- WhatsApp ----------
+
+  /** Número ligado à conta, ou null. */
+  async whatsappStatus() {
+    const { data, error } = await this.sb.from('whatsapp_links').select('wa_phone, linked_at').maybeSingle();
+    if (error) throw new Error(friendlyError(error));
+    return data ? { phone: data.wa_phone, linkedAt: data.linked_at } : null;
+  }
+
+  /** Código de 6 números (vale 10 minutos) para mandar ao robô. */
+  async whatsappNewCode() {
+    const { data, error } = await this.sb.rpc('whatsapp_new_code');
+    if (error) throw new Error(friendlyError(error));
+    return data;
+  }
+
+  async whatsappUnlink() {
+    const { error } = await this.sb.from('whatsapp_links').delete().eq('user_id', this.uid);
+    if (error) throw new Error(friendlyError(error));
+  }
+
   async signOut() {
     this.clearCache();
     this.profile = null;
