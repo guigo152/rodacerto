@@ -1294,6 +1294,7 @@ function openSettings() {
           onDone: async () => { state.me = await store.getMyProfile(); closeSheet(); toast('Dados atualizados.'); },
         })),
       }, 'Editar meus dados')) : null),
+    whatsappGroup(),
     h('div', { class: 'settings-group' },
       h('h3', {}, 'Aparência'),
       segmented('theme', [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']], theme, (v) => applyTheme(v)),
@@ -1320,6 +1321,82 @@ function openSettings() {
         h('button', { class: 'btn small', onclick: () => fileInput.click() }, 'Importar backup'), fileInput)),
     store.mode === 'supabase' ? h('div', { class: 'sheet-actions' },
       h('button', { class: 'btn danger', onclick: async () => { await store.signOut(); closeSheet(); location.reload(); } }, 'Sair da conta')) : null);
+}
+
+// ---------- WhatsApp ----------
+
+const BOT_NUMBER = (window.APP_CONFIG && window.APP_CONFIG.whatsappNumber || '').replace(/\D/g, '');
+
+/** "5511987654321" -> "+55 (11) 9••••-4321" */
+function fmtWa(n) {
+  const d = String(n || '').replace(/\D/g, '');
+  if (!/^55\d{10,11}$/.test(d)) return `+${d.slice(0, -4).replace(/\d/g, '•')}${d.slice(-4)}`;
+  const local = d.slice(4);
+  return `+55 (${d.slice(2, 4)}) ${local.slice(0, local.length - 8)}••••-${local.slice(-4)}`;
+}
+
+function whatsappGroup() {
+  if (store.mode !== 'supabase' || !BOT_NUMBER) return null;
+  const body = h('div', {}, h('p', { class: 'muted small' }, 'Carregando…'));
+  const group = h('div', { class: 'settings-group wa' }, h('h3', {}, 'WhatsApp'), body);
+  const chatLink = (text) => `https://wa.me/${BOT_NUMBER}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
+  let poll = null;
+  const stopPoll = () => { clearInterval(poll); poll = null; };
+
+  const showLinked = (st) => {
+    stopPoll();
+    body.replaceChildren(
+      h('p', {}, '✅ Conectado: ', h('strong', {}, fmtWa(st.phone))),
+      h('p', { class: 'muted small' }, 'Mande seus gastos para o contato do robô. Ex.: "mercado 50 no nubank". Responda "desfazer" para apagar o último.'),
+      h('div', { class: 'row-actions' },
+        h('a', { class: 'btn small primary', href: chatLink(''), target: '_blank', rel: 'noopener' }, 'Abrir conversa'),
+        h('button', {
+          class: 'btn small danger',
+          onclick: async () => {
+            if (!confirm('Desconectar este WhatsApp? Ele deixa de lançar na sua conta.')) return;
+            try { await store.whatsappUnlink(); toast('WhatsApp desconectado.'); showUnlinked(); } catch (e) { toast(e.message, 'error'); }
+          },
+        }, 'Desconectar')));
+  };
+
+  const showUnlinked = () => {
+    stopPoll();
+    body.replaceChildren(
+      h('p', { class: 'muted small' }, 'Lance gastos mandando uma mensagem no WhatsApp, do seu próprio número. Conecte uma vez:'),
+      h('button', { class: 'btn small primary', onclick: showCode }, 'Conectar WhatsApp'));
+  };
+
+  const showCode = async () => {
+    let code;
+    try { code = await store.whatsappNewCode(); } catch (e) { toast(e.message, 'error'); return; }
+    const until = Date.now() + 10 * 60_000;
+    const timer = h('span', {});
+    body.replaceChildren(
+      h('p', { class: 'small' }, 'Envie este código ao robô pelo WhatsApp do seu celular:'),
+      h('div', { class: 'wa-code' }, `${code.slice(0, 3)} ${code.slice(3)}`),
+      h('p', { class: 'muted small' }, 'Vale por ', timer, '. Não mande este código para ninguém.'),
+      h('div', { class: 'row-actions' },
+        h('a', { class: 'btn small primary', href: chatLink(`vincular ${code}`), target: '_blank', rel: 'noopener' }, 'Abrir no WhatsApp'),
+        h('button', { class: 'btn small', onclick: showUnlinked }, 'Cancelar')));
+    const tick = async () => {
+      if (!group.isConnected) return stopPoll();
+      const left = Math.max(0, until - Date.now());
+      timer.textContent = `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`;
+      if (!left) { stopPoll(); body.replaceChildren(h('p', { class: 'muted small' }, 'O código venceu.'), h('button', { class: 'btn small primary', onclick: showCode }, 'Gerar outro código')); return; }
+      if (Math.floor(left / 1000) % 4 === 0) {
+        const st = await store.whatsappStatus().catch(() => null);
+        if (st && group.isConnected) { showLinked(st); toast('WhatsApp conectado!'); }
+      }
+    };
+    stopPoll();
+    poll = setInterval(tick, 1000);
+    tick();
+  };
+
+  store.whatsappStatus()
+    .then((st) => (st ? showLinked(st) : showUnlinked()))
+    .catch(() => body.replaceChildren(h('p', { class: 'muted small' }, 'Não consegui verificar o WhatsApp agora.')));
+  return group;
 }
 
 // ---------- Service worker (instalação como app) ----------
