@@ -35,6 +35,7 @@ function icon(name) {
     list: '<circle cx="4.5" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.4" fill="currentColor" stroke="none"/><path d="M9 6h11M9 12h11M9 18h11"/>',
     grip: '<path d="M5 9h14M5 15h14"/>',
     home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>',
+    chevron: '<path d="M9 6l6 6-6 6"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   };
   const span = document.createElement('span');
@@ -519,8 +520,8 @@ function summaryView(person) {
 
   // Tabela "O que está lançado"
   const groups = [
-    { title: 'Fixos', rows: s.fixed, total: s.totals.fixed },
-    { title: 'Parcelas', rows: s.inst, total: s.totals.inst },
+    { title: 'Fixos', rows: s.fixed, total: s.totals.fixed, go: 'fixas' },
+    { title: 'Parcelas', rows: s.inst, total: s.totals.inst, go: 'parcelados' },
     { title: 'Avulsos', rows: s.avulsos, total: s.totals.avulso },
   ];
   const searching = !!state.search.trim();
@@ -530,8 +531,11 @@ function summaryView(person) {
     const rows = g.rows.filter((r) => matchesSearch(r.item));
     const sub = rows.reduce((a, r) => a + r.amount, 0);
     filteredTotal += sub;
-    tbody.append(h('tr', { class: 'group-row' },
-      h('th', { colspan: 2 }, `${g.title} `, h('span', { class: 'count' }, `(${rows.length})`)),
+    const label = [`${g.title} `, h('span', { class: 'count' }, `(${rows.length})`)];
+    tbody.append(h('tr', { class: `group-row${g.go ? ' link' : ''}`, onclick: g.go ? () => goTo(g.go) : null },
+      h('th', { colspan: 2 }, g.go
+        ? h('button', { type: 'button', class: 'group-link', 'aria-label': `Abrir ${g.title === 'Fixos' ? 'gastos fixos' : 'parcelados'}` }, ...label, icon('chevron'))
+        : label),
       h('th', { class: 'num' }, fmtBRL(sub))));
     if (!rows.length) {
       tbody.append(h('tr', { class: 'empty-row' }, h('td', { colspan: 3 },
@@ -547,9 +551,9 @@ function summaryView(person) {
       h('tfoot', {}, h('tr', {}, h('th', { colspan: 2 }, searching ? 'Total (busca)' : 'Total do mês'),
         h('th', { class: 'num' }, fmtBRL(searching ? filteredTotal : s.totals.total))))))));
 
-  // Por cartão
+  // Cartões (toque no título abre Meus cartões)
   wrap.append(h('section', { class: 'card' },
-    h('h2', {}, 'Por cartão'),
+    h('h2', {}, h('button', { type: 'button', class: 'h2-link', onclick: () => goTo('cartoes'), 'aria-label': 'Abrir Meus cartões' }, 'Cartões', icon('chevron'))),
     h('table', { class: 'sheet' }, h('tbody', {},
       Object.keys(s.byCard).map((key) => h('tr', { class: s.byCard[key] ? '' : 'zero' },
         h('td', {}, bankLabel(key)), h('td', { class: 'num' }, fmtBRL(s.byCard[key]))))),
