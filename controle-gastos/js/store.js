@@ -18,7 +18,7 @@ const FIELDS = {
     'category', 'card', 'settled', 'settledMonth'],
   fixedBills: ['description', 'amountCents', 'category', 'card', 'dueDay', 'startMonth',
     'endedMonth', 'active', 'paidMonths'],
-  cards: ['key', 'name', 'archived', 'position'],
+  cards: ['key', 'name', 'archived', 'position', 'closingDay', 'dueDay'],
   incomes: ['month', 'amountCents', 'recurring'],
 };
 
@@ -145,6 +145,47 @@ export class Store {
 
   async setProfileStatus(userId, status) {
     const { error } = await this.sb.from('profiles').update({ status }).eq('user_id', userId);
+    if (error) throw new Error(friendlyError(error));
+  }
+
+  // ---------- WhatsApp ----------
+
+  /** Número ligado à conta, ou null. */
+  async whatsappStatus() {
+    const { data, error } = await this.sb.from('whatsapp_links').select('wa_phone, linked_at').maybeSingle();
+    if (error) throw new Error(friendlyError(error));
+    return data ? { phone: data.wa_phone, linkedAt: data.linked_at } : null;
+  }
+
+  /** Código de 6 números (vale 10 minutos) para mandar ao robô. */
+  async whatsappNewCode() {
+    const { data, error } = await this.sb.rpc('whatsapp_new_code');
+    if (error) throw new Error(friendlyError(error));
+    return data;
+  }
+
+  async whatsappUnlink() {
+    const { error } = await this.sb.from('whatsapp_links').delete().eq('user_id', this.uid);
+    if (error) throw new Error(friendlyError(error));
+  }
+
+  // ---------- Siri / Atalhos ----------
+
+  async shortcutStatus() {
+    const { data, error } = await this.sb.from('shortcut_keys').select('created_at, last_used_at').maybeSingle();
+    if (error) throw new Error(friendlyError(error));
+    return data ? { createdAt: data.created_at, lastUsedAt: data.last_used_at } : null;
+  }
+
+  /** Cria (ou troca) a chave pessoal do atalho; a anterior para de funcionar. */
+  async shortcutNewKey() {
+    const { data, error } = await this.sb.rpc('shortcut_new_key');
+    if (error) throw new Error(friendlyError(error));
+    return data;
+  }
+
+  async shortcutDelete() {
+    const { error } = await this.sb.from('shortcut_keys').delete().eq('user_id', this.uid);
     if (error) throw new Error(friendlyError(error));
   }
 

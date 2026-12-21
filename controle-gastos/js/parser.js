@@ -4,7 +4,7 @@
 import { CATEGORIES, addMonths, currentMonth, today as todayIso } from './calc.js';
 
 /** Remove acentos mantendo o mesmo comprimento, para cortar o texto original. */
-function fold(s) {
+export function fold(s) {
   let out = '';
   for (const ch of s.toLowerCase()) out += ch.normalize('NFD')[0];
   return out;
@@ -93,7 +93,7 @@ const BUILTIN_ALIASES = Object.fromEntries(CARD_RULES);
 const GENERIC_WORDS = new Set(['cartao', 'de', 'do', 'da', 'credito', 'debito', 'banco', 'conta', 'card']);
 
 /** Acha o cartão falado entre os cartões da pessoa (por nome ou apelido conhecido). */
-function matchCard(fn, cards) {
+export function matchCard(fn, cards) {
   if (!cards) {
     for (const [id, rx] of CARD_RULES) if (rx.test(fn)) return id;
     return null;

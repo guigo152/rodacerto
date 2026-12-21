@@ -109,3 +109,65 @@ lançamentos de um arquivo exportado (útil para levar dados do modo local para 
 - `js/store.js` — Supabase / modo local · `js/app.js` — telas
 - `supabase/schema.sql` — tabelas e regras de acesso
 - `vendor/supabase.js` — cliente do Supabase (v2)
+
+## Lançar pelo WhatsApp (opcional)
+
+Cada pessoa manda os gastos **do próprio WhatsApp** para o número do robô, por exemplo
+"mercado 50 no nubank". O robô entende a frase do mesmo jeito que "Lançar por áudio",
+pergunta o que faltar (cartão, categoria, valor…) e grava na conta de quem mandou.
+"desfazer" apaga o último lançamento.
+
+**Como funciona por dentro:** a Meta (WhatsApp Business Platform) entrega cada mensagem à
+função `supabase/functions/whatsapp`, que confere a assinatura da Meta, acha a conta pelo
+número vinculado, grava e responde. O vínculo número ↔ conta é feito uma vez em
+**Ajustes → Conectar WhatsApp**: o app mostra um código de 6 números (vale 10 minutos, uso
+único) e a pessoa o envia ao robô. Isso prova que ela tem aquele WhatsApp.
+
+### Configurar (uma vez)
+
+1. Em developers.facebook.com: **Meus apps → Criar app**, tipo **Empresa/Business**, e
+   adicione o produto **WhatsApp**. A Meta cria um **número de teste** grátis (aceita até 5
+   destinatários cadastrados em "Para").
+2. Em **WhatsApp → Configuração da API**: anote o **número de teste** (o número do robô) e a
+   **Identificação do número de telefone** (Phone number ID). Em "Para", cadastre os
+   números de quem vai usar (cada um confirma com o código que chega no WhatsApp).
+3. Em **WhatsApp → Configuração → Webhook**:
+   - URL de callback: `https://<seu-projeto>.supabase.co/functions/v1/whatsapp`
+   - Token de verificação: o valor do segredo `WA_VERIFY_TOKEN` da função
+   - Depois, em "Campos do webhook", assine **messages**.
+4. **Configurações do app → Básico → Chave secreta do aplicativo** (App secret).
+5. Token permanente: business.facebook.com → **Usuários do sistema** → crie um (Admin),
+   atribua o app e a conta do WhatsApp e gere um token **sem expiração** com as permissões
+   `whatsapp_business_messaging` e `whatsapp_business_management`.
+6. No painel do Supabase → **Edge Functions → Secrets**, crie:
+   `WA_TOKEN` (passo 5), `WA_APP_SECRET` (passo 4) e `WA_PHONE_NUMBER_ID` (passo 2).
+   Nunca coloque esses valores no código nem no repositório.
+7. Em `config.js`, preencha `whatsappNumber` com o número do robô (só dígitos, com código
+   do país). Com ele vazio, a seção WhatsApp fica escondida no app.
+
+Publicar a função (pela CLI do Supabase): `supabase functions deploy whatsapp --no-verify-jwt`
+(ela usa `supabase/functions/_shared/` e importa `js/parser.js` e `js/calc.js` do app).
+
+## Lançar pela Siri (Atalhos do iPhone)
+
+Em **Ajustes → Siri e Atalhos → Configurar a Siri** cada pessoa cria a própria **chave**
+(o banco guarda só o hash) e monta o atalho "Lançar gasto" seguindo os passos mostrados no
+app: Pedir Entrada → Obter Conteúdo do URL (POST, formulário com `chave` e `texto`) →
+Mostrar Resultado. A função `supabase/functions/atalho` usa o mesmo robô do WhatsApp:
+entende a frase, pergunta o que faltar (basta chamar o atalho de novo e responder),
+avisa se parecer repetido e aceita "desfazer".
+
+Publicar: `supabase functions deploy atalho --no-verify-jwt`.
+
+## Fatura do cartão
+
+Em **Menu → Meus cartões → Fatura**, informe o dia de fechamento e o de vencimento. A compra
+passa a contar no mês em que a fatura é paga (ex.: comprou em dezembro depois do fechamento →
+janeiro). Cartões sem fatura (Pix, dinheiro, débito) contam no mês da compra. Compras
+parceladas novas começam na fatura certa.
+
+## Lançamentos repetidos
+
+Ao salvar (app, Siri ou WhatsApp), se já existir um lançamento igual — mesma descrição e valor
+no mesmo mês, mesmo valor/data/cartão, mesma compra parcelada ou o mesmo gasto fixo — o app
+avisa e pergunta se quer salvar mesmo assim.

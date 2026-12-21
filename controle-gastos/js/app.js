@@ -1,7 +1,7 @@
 import {
   CATEGORIES, addMonths, centsToInput, currentMonth, dateLabel, fmtBRL as brl,
   installmentInMonth, installmentRemaining, installmentStatus, lastMonthOf, monthDiff, monthLabel,
-  monthSummary, parseBRL, today, upcoming, fixedInMonth, incomeFor,
+  monthSummary, parseBRL, today, upcoming, fixedInMonth, incomeFor, billMonth, cardIndex, findDuplicate,
 } from './calc.js';
 import { parsePhrase } from './parser.js';
 import { Store } from './store.js';
@@ -619,7 +619,10 @@ function entryRow(r) {
   } else if (r.kind === 'parcela') {
     sub = [`parcela ${r.number}/${it.totalInstallments}`, ` · termina ${monthLabel(lastMonthOf(it), { short: true })}`];
   } else {
-    sub = [it.date ? dateLabel(it.date) : 'sem data', it.category ? ` · ${it.category}` : ''];
+    const bill = it.date ? billMonth(cardIndex(store.data.cards)[it.card], it.date) : null;
+    sub = [it.date ? dateLabel(it.date) : 'sem data',
+      bill && bill !== it.date.slice(0, 7) ? ` · fatura ${monthLabel(bill, { short: true })}` : '',
+      it.category ? ` · ${it.category}` : ''];
   }
   return h('tr', { class: 'entry', onclick: () => openEdit(r.kind === 'fixo' ? 'fixedBills' : r.kind === 'parcela' ? 'installments' : 'expenses', it) },
     h('td', {}, h('div', { class: 'desc' }, it.description), h('div', { class: 'sub' }, sub)),
@@ -629,15 +632,20 @@ function entryRow(r) {
 
 function upcomingCard(person, count = 6) {
   const rows = upcoming(store.data, state.month, count, person);
+  const hasCard = rows.some((r) => r.avulso);
   return h('section', { class: 'card' },
     h('h2', {}, 'Próximos meses'),
-    h('p', { class: 'muted small' }, 'Fixos e parcelas já comprometidos (avulsos não entram).'),
+    h('p', { class: 'muted small' }, hasCard
+      ? 'Fixos, parcelas e compras no cartão que caem nas próximas faturas.'
+      : 'Fixos e parcelas já comprometidos.'),
     h('table', { class: 'sheet' },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Mês'), h('th', { class: 'num' }, 'Fixos'), h('th', { class: 'num' }, 'Parcelas'), h('th', { class: 'num' }, 'Total'))),
+      h('thead', {}, h('tr', {}, h('th', {}, 'Mês'), h('th', { class: 'num' }, 'Fixos'), h('th', { class: 'num' }, 'Parcelas'),
+        hasCard ? h('th', { class: 'num' }, 'Cartão') : null, h('th', { class: 'num' }, 'Total'))),
       h('tbody', {}, rows.map((r) => h('tr', { class: r.total ? '' : 'zero' },
         h('td', {}, monthLabel(r.month, { short: true })),
         h('td', { class: 'num' }, fmtBRL(r.fixed)),
         h('td', { class: 'num' }, fmtBRL(r.inst)),
+        hasCard ? h('td', { class: 'num' }, fmtBRL(r.avulso)) : null,
         h('td', { class: 'num strong' }, fmtBRL(r.total)))))));
 }
 
@@ -858,7 +866,7 @@ function parsedToInitial(p) {
     const n = p.installments || null;
     const kind = p.amountKind;
     return {
-      ...base, totalInstallments: n, firstMonth: p.firstMonth,
+      ...base, totalInstallments: n, firstMonth: p.currentInstallment ? p.firstMonth : undefined,
       amountKind: kind, amountInput: p.amountCents,
     };
   }
@@ -905,7 +913,10 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
   // Cartões ativos da pessoa (+ o do lançamento, se ele foi removido depois)
   const cardOpts = activeCards().map((c) => [c.key, bankLabel(c.key, { small: true })]);
   if (initial.card && !cardOpts.some(([k]) => k === initial.card)) cardOpts.push([initial.card, bankLabel(initial.card, { small: true })]);
-  const card = segmented('card', cardOpts, initial.card ?? null);
+  const cardListeners = [];
+  const onCard = (fn) => { cardListeners.push(fn); };
+  const cardOf = () => cardIndex(store.data.cards)[card.dataset.value];
+  const card = segmented('card', cardOpts, initial.card ?? null, () => cardListeners.forEach((fn) => fn()));
   const addCardBtn = h('button', {
     type: 'button', class: 'btn small add-card',
     onclick: async () => {
@@ -918,6 +929,7 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
       });
       card.append(btn);
       btn.click();
+      cardListeners.forEach((fn) => fn());
     },
   }, '+ Novo cartão');
   const fields = [];
@@ -936,6 +948,16 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
       dateWrap.hidden = v !== 'date'; monthWrap.hidden = v === 'date';
     });
     dateWrap.hidden = noDate; monthWrap.hidden = !noDate;
+    const billHint = h('span', { class: 'hint bill-hint' });
+    const updateBill = () => {
+      const c = cardOf();
+      const bill = c && c.closingDay && date.value ? billMonth(c, date.value) : null;
+      billHint.textContent = bill && bill !== date.value.slice(0, 7) ? `Cai na fatura de ${monthLabel(bill)}.` : '';
+    };
+    date.addEventListener('input', updateBill);
+    onCard(updateBill);
+    dateWrap.append(billHint);
+    updateBill();
     fields.push(field('Valor (R$)', amount), field('Quando', dateSel), dateWrap, monthWrap);
     get.values = () => {
       const has = dateSel.dataset.value === 'date';
@@ -949,12 +971,13 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
     const kindSel = segmented('amount-kind', [['total', 'Valor total'], ['parcela', 'Valor da parcela']], initial.amountKind || 'total', () => updatePreview());
     const amount = h('input', { type: 'text', inputmode: 'decimal', placeholder: '0,00', value: centsToInput(initial.amountInput), oninput: () => updatePreview() });
     const n = h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 120, value: initial.totalInstallments || '', placeholder: 'Ex.: 10', oninput: () => { syncCurrent(); updatePreview(); } });
-    const first = h('input', { type: 'month', value: initial.firstMonth || state.month, oninput: () => { syncCurrent(); updatePreview(); } });
+    let firstTouched = !!(existing || initial.firstMonth);
+    const first = h('input', { type: 'month', value: initial.firstMonth || state.month, oninput: () => { firstTouched = true; syncCurrent(); updatePreview(); } });
     const current = h('input', {
       type: 'number', inputmode: 'numeric', min: 1, placeholder: '—',
       oninput: () => {
         const c = Number(current.value);
-        if (c >= 1) { first.value = addMonths(state.month, -(c - 1)); updatePreview(); }
+        if (c >= 1) { firstTouched = true; first.value = addMonths(state.month, -(c - 1)); updatePreview(); }
       },
     });
     const preview = h('p', { class: 'preview' });
@@ -982,6 +1005,15 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
       field('Mês da 1ª parcela', first),
       field(`Compra já em andamento? Parcela de ${monthLabel(state.month, { short: true })}`, current, 'Preencha e o mês da 1ª parcela é calculado sozinho.'),
       preview);
+    // Compra nova no cartão: a 1ª parcela vem na fatura (ex.: comprou em dezembro, paga em janeiro)
+    const autoFirst = () => {
+      if (firstTouched) return;
+      const c = cardOf();
+      first.value = c && c.closingDay ? billMonth(c, today()) : (initial.firstMonth || state.month);
+      syncCurrent(); updatePreview();
+    };
+    onCard(autoFirst);
+    autoFirst();
     syncCurrent(); updatePreview();
     get.values = () => {
       const c = compute();
@@ -1028,6 +1060,8 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
       if (!item.category) problems.push('categoria');
       if (problems.length) { err.textContent = `Falta preencher: ${problems.join(', ')}.`; err.hidden = false; err.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
       delete item._invalidAmount; delete item._needDate; delete item._needMonth;
+      const dup = existing ? null : findDuplicate(kind, item, store.data);
+      if (dup && !confirm(`Parece repetido. Já existe:\n\n${describeEntry(kind, dup)}\n\nSalvar mesmo assim?`)) return;
       submit.disabled = true;
       try {
         if (existing) await store.update(kind, existing.id, item);
@@ -1041,6 +1075,16 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
     },
   }, fields, err, submit);
   return form;
+}
+
+/** Uma linha de texto descrevendo um lançamento (usada no aviso de repetido). */
+function describeEntry(kind, it) {
+  const parts = [it.description];
+  if (kind === 'installments') parts.push(`${it.totalInstallments}x de ${brl(it.installmentCents)}`, `desde ${monthLabel(it.firstMonth, { short: true })}`);
+  else if (kind === 'fixedBills') parts.push(`${brl(it.amountCents)} por mês`);
+  else parts.push(brl(it.amountCents), it.date ? dateLabel(it.date) : `sem data (${monthLabel(it.month, { short: true })})`);
+  parts.push(cardName(it.card));
+  return parts.join(' · ');
 }
 
 // ---------- Folha inferior (modal) ----------
@@ -1178,7 +1222,11 @@ function cardsView() {
       const n = used(c.key);
       return h('div', { class: 'item' },
         h('div', { class: 'item-head' }, h('strong', {}, bankLabel(c.key)), h('span', { class: 'muted small' }, n ? `${n} lançamento${n === 1 ? '' : 's'}` : 'sem uso')),
+        h('div', { class: 'sub' }, c.closingDay
+          ? `Fatura: fecha dia ${c.closingDay}, vence dia ${c.dueDay}`
+          : 'Sem fatura: conta no mês da compra (Pix, dinheiro, débito)'),
         h('div', { class: 'row-actions' },
+          h('button', { class: 'btn small', onclick: () => openBillSettings(c) }, 'Fatura'),
           h('button', {
             class: 'btn small',
             onclick: async () => {
@@ -1207,6 +1255,40 @@ function cardsView() {
           }, 'Voltar a usar'))))));
   }
   return wrap;
+}
+
+/** Dia de fechamento e vencimento da fatura de um cartão. */
+function openBillSettings(c) {
+  const err = h('p', { class: 'form-error', hidden: true });
+  const closing = h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 31, placeholder: 'ex.: 25', value: c.closingDay || '' });
+  const due = h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 31, placeholder: 'ex.: 5', value: c.dueDay || '' });
+  const fields = h('div', {},
+    field('Fecha no dia', closing, 'Compras a partir deste dia vão para a fatura seguinte.'),
+    field('Vence no dia', due, 'Dia de pagar a fatura.'));
+  const mode = segmented('bill-mode', [['bill', 'Cartão de crédito'], ['none', 'Sem fatura']], c.closingDay ? 'bill' : 'none', (v) => { fields.hidden = v !== 'bill'; });
+  fields.hidden = !c.closingDay;
+  const example = h('p', { class: 'muted small' });
+  const updateExample = () => {
+    const cd = Number(closing.value); const dd = Number(due.value);
+    if (!(cd >= 1 && cd <= 31 && dd >= 1 && dd <= 31)) { example.textContent = ''; return; }
+    const t = today();
+    example.textContent = `Ex.: uma compra hoje (${dateLabel(t)}) será paga na fatura de ${monthLabel(billMonth({ closingDay: cd, dueDay: dd }, t))}.`;
+  };
+  closing.addEventListener('input', updateExample); due.addEventListener('input', updateExample); updateExample();
+  const form = h('form', {
+    class: 'entry-form',
+    onsubmit: async (ev) => {
+      ev.preventDefault();
+      let patch = { closingDay: null, dueDay: null };
+      if (mode.dataset.value === 'bill') {
+        const cd = Number(closing.value); const dd = Number(due.value);
+        if (!(cd >= 1 && cd <= 31) || !(dd >= 1 && dd <= 31)) { err.textContent = 'Informe os dois dias, entre 1 e 31.'; err.hidden = false; return; }
+        patch = { closingDay: cd, dueDay: dd };
+      }
+      try { await store.update('cards', c.id, patch); closeSheet(); toast('Fatura salva. Os meses foram recalculados.'); } catch (e) { err.textContent = e.message; err.hidden = false; }
+    },
+  }, field('Tipo', mode), fields, example, err, h('button', { class: 'btn primary block', type: 'submit' }, 'Salvar'));
+  openSheet(`Fatura · ${c.name}`, h('p', { class: 'muted small' }, 'Com o fechamento, a compra entra no mês em que você paga a fatura. Ex.: comprou em dezembro depois do fechamento, entra em janeiro.'), form);
 }
 
 // ---------- Admin ----------
@@ -1294,6 +1376,11 @@ function openSettings() {
           onDone: async () => { state.me = await store.getMyProfile(); closeSheet(); toast('Dados atualizados.'); },
         })),
       }, 'Editar meus dados')) : null),
+    store.mode === 'supabase' ? h('div', { class: 'settings-group' },
+      h('h3', {}, 'Siri e Atalhos'),
+      h('p', { class: 'muted small' }, 'Diga "E aí Siri, lançar gasto" e fale: "mercado 50 no Nubank".'),
+      h('button', { class: 'btn small', onclick: openSiriSetup }, 'Configurar a Siri')) : null,
+    whatsappGroup(),
     h('div', { class: 'settings-group' },
       h('h3', {}, 'Aparência'),
       segmented('theme', [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']], theme, (v) => applyTheme(v)),
@@ -1320,6 +1407,146 @@ function openSettings() {
         h('button', { class: 'btn small', onclick: () => fileInput.click() }, 'Importar backup'), fileInput)),
     store.mode === 'supabase' ? h('div', { class: 'sheet-actions' },
       h('button', { class: 'btn danger', onclick: async () => { await store.signOut(); closeSheet(); location.reload(); } }, 'Sair da conta')) : null);
+}
+
+// ---------- Siri / Atalhos ----------
+
+const SHORTCUT_URL = `${(window.APP_CONFIG && window.APP_CONFIG.supabaseUrl) || ''}/functions/v1/atalho`;
+
+async function copyText(text, label) {
+  try { await navigator.clipboard.writeText(text); toast(`${label} copiado.`); }
+  catch { prompt(`Copie ${label.toLowerCase()}:`, text); }
+}
+
+function openSiriSetup() {
+  const keyBox = h('div', {});
+  const steps = h('ol', { class: 'steps' },
+    h('li', {}, 'Abra o app ', h('strong', {}, 'Atalhos'), ' no iPhone e toque em ', h('strong', {}, '+'), '. Dê o nome ', h('strong', {}, 'Lançar gasto'), ' (é o que você vai falar para a Siri).'),
+    h('li', {}, 'Adicione a ação ', h('strong', {}, 'Pedir Entrada'), '. Tipo: Texto. Pergunta: ', h('em', {}, 'Qual o gasto?')),
+    h('li', {}, 'Adicione ', h('strong', {}, 'Obter Conteúdo do URL'), '. No lugar do URL, cole o ', h('strong', {}, 'endereço'), ' (botão abaixo). Toque na setinha para ver mais e escolha:',
+      h('ul', {},
+        h('li', {}, 'Método: ', h('strong', {}, 'POST')),
+        h('li', {}, 'Corpo da Solicitação: ', h('strong', {}, 'Formulário')),
+        h('li', {}, 'Adicionar campo → Texto: chave ', h('strong', {}, 'chave'), ', valor: cole a ', h('strong', {}, 'sua chave')),
+        h('li', {}, 'Adicionar campo → Texto: chave ', h('strong', {}, 'texto'), ', valor: toque e escolha ', h('strong', {}, 'Entrada Fornecida')))),
+    h('li', {}, 'Adicione ', h('strong', {}, 'Mostrar Resultado'), ' com ', h('strong', {}, 'Conteúdo do URL'), '. A Siri lê a resposta em voz alta.'),
+    h('li', {}, 'Pronto! Diga ', h('strong', {}, '"E aí Siri, lançar gasto"'), '. Se a Siri perguntar algo (ex.: o cartão), chame o atalho de novo e responda só isso, como "Nubank". Para apagar o último, diga "desfazer".'));
+
+  const showStatus = async () => {
+    keyBox.replaceChildren(h('p', { class: 'muted small' }, 'Carregando…'));
+    let st = null;
+    try { st = await store.shortcutStatus(); } catch (e) { keyBox.replaceChildren(h('p', { class: 'form-error' }, e.message)); return; }
+    const created = st ? new Date(st.createdAt).toLocaleDateString('pt-BR') : null;
+    const used = st && st.lastUsedAt ? new Date(st.lastUsedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : null;
+    keyBox.replaceChildren(
+      st ? h('p', { class: 'small' }, `✅ Chave criada em ${created}`, used ? ` · último uso ${used}` : ' · ainda não usada') : h('p', { class: 'small' }, 'Você ainda não tem chave.'),
+      h('div', { class: 'row-actions' },
+        h('button', { class: 'btn small primary', onclick: () => newKey(!!st) }, st ? 'Gerar nova chave' : 'Criar minha chave'),
+        h('button', { class: 'btn small', onclick: () => copyText(SHORTCUT_URL, 'Endereço') }, 'Copiar endereço'),
+        st ? h('button', {
+          class: 'btn small danger',
+          onclick: async () => {
+            if (!confirm('Apagar a chave? O atalho para de funcionar.')) return;
+            try { await store.shortcutDelete(); toast('Chave apagada.'); showStatus(); } catch (e) { toast(e.message, 'error'); }
+          },
+        }, 'Apagar chave') : null),
+      st ? h('p', { class: 'muted small' }, 'A chave só aparece na hora em que é criada. Perdeu? Gere uma nova e troque no atalho.') : null);
+  };
+
+  const newKey = async (hadKey) => {
+    if (hadKey && !confirm('Gerar uma nova chave? A anterior para de funcionar e você precisa colar a nova no atalho.')) return;
+    let key;
+    try { key = await store.shortcutNewKey(); } catch (e) { toast(e.message, 'error'); return; }
+    keyBox.replaceChildren(
+      h('p', { class: 'small' }, 'Sua chave (aparece só agora):'),
+      h('div', { class: 'key-shown' }, key),
+      h('div', { class: 'row-actions' },
+        h('button', { class: 'btn small primary', onclick: () => copyText(key, 'Chave') }, 'Copiar chave'),
+        h('button', { class: 'btn small', onclick: () => copyText(SHORTCUT_URL, 'Endereço') }, 'Copiar endereço'),
+        h('button', { class: 'btn small', onclick: showStatus }, 'Pronto')),
+      h('p', { class: 'muted small' }, '⚠️ A chave funciona como senha: quem tiver ela consegue lançar na sua conta. Não compartilhe o atalho depois de colar a chave.'));
+  };
+
+  openSheet('Lançar pela Siri',
+    h('div', { class: 'settings-group' }, h('h3', {}, 'Sua chave'), keyBox),
+    h('div', { class: 'settings-group' }, h('h3', {}, 'Montar o atalho (uma vez)'), steps));
+  showStatus();
+}
+
+// ---------- WhatsApp ----------
+
+const BOT_NUMBER = (window.APP_CONFIG && window.APP_CONFIG.whatsappNumber || '').replace(/\D/g, '');
+
+/** "5511987654321" -> "+55 (11) 9••••-4321" */
+function fmtWa(n) {
+  const d = String(n || '').replace(/\D/g, '');
+  if (!/^55\d{10,11}$/.test(d)) return `+${d.slice(0, -4).replace(/\d/g, '•')}${d.slice(-4)}`;
+  const local = d.slice(4);
+  return `+55 (${d.slice(2, 4)}) ${local.slice(0, local.length - 8)}••••-${local.slice(-4)}`;
+}
+
+function whatsappGroup() {
+  if (store.mode !== 'supabase' || !BOT_NUMBER) return null;
+  const body = h('div', {}, h('p', { class: 'muted small' }, 'Carregando…'));
+  const group = h('div', { class: 'settings-group wa' }, h('h3', {}, 'WhatsApp'), body);
+  const chatLink = (text) => `https://wa.me/${BOT_NUMBER}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
+  let poll = null;
+  const stopPoll = () => { clearInterval(poll); poll = null; };
+
+  const showLinked = (st) => {
+    stopPoll();
+    body.replaceChildren(
+      h('p', {}, '✅ Conectado: ', h('strong', {}, fmtWa(st.phone))),
+      h('p', { class: 'muted small' }, 'Mande seus gastos para o contato do robô. Ex.: "mercado 50 no nubank". Responda "desfazer" para apagar o último.'),
+      h('div', { class: 'row-actions' },
+        h('a', { class: 'btn small primary', href: chatLink(''), target: '_blank', rel: 'noopener' }, 'Abrir conversa'),
+        h('button', {
+          class: 'btn small danger',
+          onclick: async () => {
+            if (!confirm('Desconectar este WhatsApp? Ele deixa de lançar na sua conta.')) return;
+            try { await store.whatsappUnlink(); toast('WhatsApp desconectado.'); showUnlinked(); } catch (e) { toast(e.message, 'error'); }
+          },
+        }, 'Desconectar')));
+  };
+
+  const showUnlinked = () => {
+    stopPoll();
+    body.replaceChildren(
+      h('p', { class: 'muted small' }, 'Lance gastos mandando uma mensagem no WhatsApp, do seu próprio número. Conecte uma vez:'),
+      h('button', { class: 'btn small primary', onclick: showCode }, 'Conectar WhatsApp'));
+  };
+
+  const showCode = async () => {
+    let code;
+    try { code = await store.whatsappNewCode(); } catch (e) { toast(e.message, 'error'); return; }
+    const until = Date.now() + 10 * 60_000;
+    const timer = h('span', {});
+    body.replaceChildren(
+      h('p', { class: 'small' }, 'Envie este código ao robô pelo WhatsApp do seu celular:'),
+      h('div', { class: 'wa-code' }, `${code.slice(0, 3)} ${code.slice(3)}`),
+      h('p', { class: 'muted small' }, 'Vale por ', timer, '. Não mande este código para ninguém.'),
+      h('div', { class: 'row-actions' },
+        h('a', { class: 'btn small primary', href: chatLink(`vincular ${code}`), target: '_blank', rel: 'noopener' }, 'Abrir no WhatsApp'),
+        h('button', { class: 'btn small', onclick: showUnlinked }, 'Cancelar')));
+    const tick = async () => {
+      if (!group.isConnected) return stopPoll();
+      const left = Math.max(0, until - Date.now());
+      timer.textContent = `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`;
+      if (!left) { stopPoll(); body.replaceChildren(h('p', { class: 'muted small' }, 'O código venceu.'), h('button', { class: 'btn small primary', onclick: showCode }, 'Gerar outro código')); return; }
+      if (Math.floor(left / 1000) % 4 === 0) {
+        const st = await store.whatsappStatus().catch(() => null);
+        if (st && group.isConnected) { showLinked(st); toast('WhatsApp conectado!'); }
+      }
+    };
+    stopPoll();
+    poll = setInterval(tick, 1000);
+    tick();
+  };
+
+  store.whatsappStatus()
+    .then((st) => (st ? showLinked(st) : showUnlinked()))
+    .catch(() => body.replaceChildren(h('p', { class: 'muted small' }, 'Não consegui verificar o WhatsApp agora.')));
+  return group;
 }
 
 // ---------- Service worker (instalação como app) ----------
