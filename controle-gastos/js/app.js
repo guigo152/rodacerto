@@ -1,7 +1,7 @@
 import {
   CATEGORIES, addMonths, centsToInput, currentMonth, dateLabel, fmtBRL as brl,
   installmentInMonth, installmentRemaining, installmentStatus, lastMonthOf, monthDiff, monthLabel,
-  monthSummary, parseBRL, today, upcoming, fixedInMonth, incomeFor, billMonth, cardIndex, findDuplicate,
+  monthSummary, parseBRL, today, upcoming, fixedInMonth, incomeFor, billMonth, cardIndex, findDuplicate, expenseMonth, needsBillQuestion,
 } from './calc.js';
 import { parsePhrase } from './parser.js';
 import { Store } from './store.js';
@@ -619,7 +619,7 @@ function entryRow(r) {
   } else if (r.kind === 'parcela') {
     sub = [`parcela ${r.number}/${it.totalInstallments}`, ` · termina ${monthLabel(lastMonthOf(it), { short: true })}`];
   } else {
-    const bill = it.date ? billMonth(cardIndex(store.data.cards)[it.card], it.date) : null;
+    const bill = it.date ? expenseMonth(it, cardIndex(store.data.cards)) : null;
     sub = [it.date ? dateLabel(it.date) : 'sem data',
       bill && bill !== it.date.slice(0, 7) ? ` · fatura ${monthLabel(bill, { short: true })}` : '',
       it.category ? ` · ${it.category}` : ''];
@@ -952,7 +952,8 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
     const updateBill = () => {
       const c = cardOf();
       const bill = c && c.closingDay && date.value ? billMonth(c, date.value) : null;
-      billHint.textContent = bill && bill !== date.value.slice(0, 7) ? `Cai na fatura de ${monthLabel(bill)}.` : '';
+      billHint.textContent = bill && bill !== date.value.slice(0, 7) ? `Cai na fatura de ${monthLabel(bill)}.`
+        : !bill && date.value && needsBillQuestion(c) ? 'Ao salvar, você escolhe em qual fatura cai.' : '';
     };
     date.addEventListener('input', updateBill);
     onCard(updateBill);
@@ -1062,6 +1063,23 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
       delete item._invalidAmount; delete item._needDate; delete item._needMonth;
       const dup = existing ? null : findDuplicate(kind, item, store.data);
       if (dup && !confirm(`Parece repetido. Já existe:\n\n${describeEntry(kind, dup)}\n\nSalvar mesmo assim?`)) return;
+      if (kind === 'expenses') {
+        const c = cardOf();
+        if (item.date && needsBillQuestion(c)) {
+          const same = existing && existing.date === item.date && existing.card === item.card && existing.billMonth;
+          if (same) item.billMonth = existing.billMonth;
+          else {
+            const m0 = item.date.slice(0, 7);
+            const m1 = addMonths(m0, 1);
+            const pick = await askChoice('Em qual fatura cai?', `Compra no ${c.name} em ${dateLabel(item.date)}.`, [
+              [m0, `${monthLabel(m0)} · mês da compra`],
+              [m1, `${monthLabel(m1)} · próximo mês`],
+            ], 'Dica: em Meus cartões → Fatura, informe o fechamento e o app calcula sozinho.');
+            if (!pick) return;
+            item.billMonth = pick;
+          }
+        } else item.billMonth = null;
+      }
       submit.disabled = true;
       try {
         if (existing) await store.update(kind, existing.id, item);
@@ -1075,6 +1093,21 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
     },
   }, fields, err, submit);
   return form;
+}
+
+/** Pergunta com botões por cima de tudo (inclusive de um formulário aberto). Resolve com o valor ou null. */
+function askChoice(title, text, options, footnote = '') {
+  return new Promise((resolve) => {
+    const done = (v) => { el.remove(); resolve(v); };
+    const el = h('div', { class: 'choice-backdrop', onclick: (e) => { if (e.target === el) done(null); } },
+      h('div', { class: 'choice-box', role: 'dialog', 'aria-modal': 'true' },
+        h('h3', {}, title),
+        text ? h('p', { class: 'muted small' }, text) : null,
+        ...options.map(([v, label], i) => h('button', { type: 'button', class: `btn block ${i === 0 ? '' : 'primary'}`, onclick: () => done(v) }, label)),
+        h('button', { type: 'button', class: 'btn block link', onclick: () => done(null) }, 'Cancelar'),
+        footnote ? h('p', { class: 'muted small' }, footnote) : null));
+    document.body.append(el);
+  });
 }
 
 /** Uma linha de texto descrevendo um lançamento (usada no aviso de repetido). */
@@ -1223,8 +1256,9 @@ function cardsView() {
       return h('div', { class: 'item' },
         h('div', { class: 'item-head' }, h('strong', {}, bankLabel(c.key)), h('span', { class: 'muted small' }, n ? `${n} lançamento${n === 1 ? '' : 's'}` : 'sem uso')),
         h('div', { class: 'sub' }, c.closingDay
-          ? `Fatura: fecha dia ${c.closingDay}, vence dia ${c.dueDay}`
-          : 'Sem fatura: conta no mês da compra (Pix, dinheiro, débito)'),
+          ? `Crédito: fecha dia ${c.closingDay}, vence dia ${c.dueDay}`
+          : needsBillQuestion(c) ? 'Crédito: pergunta a fatura a cada compra avulsa'
+            : 'Sem fatura: conta no mês da compra (Pix, dinheiro, débito)'),
         h('div', { class: 'row-actions' },
           h('button', { class: 'btn small', onclick: () => openBillSettings(c) }, 'Fatura'),
           h('button', {
@@ -1257,17 +1291,20 @@ function cardsView() {
   return wrap;
 }
 
-/** Dia de fechamento e vencimento da fatura de um cartão. */
+/** Tipo do cartão (crédito ou sem fatura) e, se quiser, os dias de fechamento e vencimento. */
 function openBillSettings(c) {
   const err = h('p', { class: 'form-error', hidden: true });
   const closing = h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 31, placeholder: 'ex.: 25', value: c.closingDay || '' });
   const due = h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 31, placeholder: 'ex.: 5', value: c.dueDay || '' });
-  const fields = h('div', {},
-    field('Fecha no dia', closing, 'Compras a partir deste dia vão para a fatura seguinte.'),
-    field('Vence no dia', due, 'Dia de pagar a fatura.'));
-  const mode = segmented('bill-mode', [['bill', 'Cartão de crédito'], ['none', 'Sem fatura']], c.closingDay ? 'bill' : 'none', (v) => { fields.hidden = v !== 'bill'; });
-  fields.hidden = !c.closingDay;
   const example = h('p', { class: 'muted small' });
+  const fields = h('div', {},
+    h('p', { class: 'muted small' }, 'Opcional. Com os dias, o app calcula sozinho em qual fatura cada compra cai. Sem eles, ele pergunta na hora de salvar.'),
+    field('Fecha no dia', closing, 'Compras a partir deste dia vão para a fatura seguinte.'),
+    field('Vence no dia', due, 'Dia de pagar a fatura.'),
+    example);
+  const isCredit = c.credit === true || !!c.closingDay || (c.credit == null && c.key !== 'pix');
+  const mode = segmented('bill-mode', [['credit', 'Crédito'], ['none', 'Débito / sem fatura']], isCredit ? 'credit' : 'none', (v) => { fields.hidden = v !== 'credit'; });
+  fields.hidden = !isCredit;
   const updateExample = () => {
     const cd = Number(closing.value); const dd = Number(due.value);
     if (!(cd >= 1 && cd <= 31 && dd >= 1 && dd <= 31)) { example.textContent = ''; return; }
@@ -1279,16 +1316,20 @@ function openBillSettings(c) {
     class: 'entry-form',
     onsubmit: async (ev) => {
       ev.preventDefault();
-      let patch = { closingDay: null, dueDay: null };
-      if (mode.dataset.value === 'bill') {
-        const cd = Number(closing.value); const dd = Number(due.value);
-        if (!(cd >= 1 && cd <= 31) || !(dd >= 1 && dd <= 31)) { err.textContent = 'Informe os dois dias, entre 1 e 31.'; err.hidden = false; return; }
-        patch = { closingDay: cd, dueDay: dd };
+      let patch = { credit: false, closingDay: null, dueDay: null };
+      if (mode.dataset.value === 'credit') {
+        const cd = closing.value.trim() ? Number(closing.value) : null;
+        const dd = due.value.trim() ? Number(due.value) : null;
+        const ok = (d) => d >= 1 && d <= 31;
+        if ((cd == null) !== (dd == null) || (cd != null && (!ok(cd) || !ok(dd)))) {
+          err.textContent = 'Informe os dois dias (entre 1 e 31) ou deixe os dois em branco.'; err.hidden = false; return;
+        }
+        patch = { credit: true, closingDay: cd, dueDay: dd };
       }
-      try { await store.update('cards', c.id, patch); closeSheet(); toast('Fatura salva. Os meses foram recalculados.'); } catch (e) { err.textContent = e.message; err.hidden = false; }
+      try { await store.update('cards', c.id, patch); closeSheet(); toast('Cartão salvo. Os meses foram recalculados.'); } catch (e) { err.textContent = e.message; err.hidden = false; }
     },
-  }, field('Tipo', mode), fields, example, err, h('button', { class: 'btn primary block', type: 'submit' }, 'Salvar'));
-  openSheet(`Fatura · ${c.name}`, h('p', { class: 'muted small' }, 'Com o fechamento, a compra entra no mês em que você paga a fatura. Ex.: comprou em dezembro depois do fechamento, entra em janeiro.'), form);
+  }, field('Tipo', mode), fields, err, h('button', { class: 'btn primary block', type: 'submit' }, 'Salvar'));
+  openSheet(`Fatura · ${c.name}`, form);
 }
 
 // ---------- Admin ----------

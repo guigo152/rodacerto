@@ -98,12 +98,13 @@ export function matchCard(fn, cards) {
     for (const [id, rx] of CARD_RULES) if (rx.test(fn)) return id;
     return null;
   }
-  for (const c of cards) {
-    if (BUILTIN_ALIASES[c.key] && BUILTIN_ALIASES[c.key].test(fn)) return c.key;
-  }
+  // O nome completo do cartão vale mais que apelidos genéricos ("débito itaú" ≠ Pix)
   for (const c of cards) {
     const name = fold(c.name).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
     if (name && fn.includes(` ${name} `)) return c.key;
+  }
+  for (const c of cards) {
+    if (BUILTIN_ALIASES[c.key] && BUILTIN_ALIASES[c.key].test(fn)) return c.key;
   }
   for (const c of cards) {
     const words = fold(c.name).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !GENERIC_WORDS.has(w));

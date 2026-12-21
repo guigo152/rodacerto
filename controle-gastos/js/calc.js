@@ -154,8 +154,17 @@ export function billMonth(card, dateIso) {
   return card.dueDay && card.dueDay > card.closingDay ? closing : addMonths(closing, 1);
 }
 
-/** Mês em que o avulso é pago (ver billMonth); sem data, o mês informado (ex.: água e luz). */
-export const expenseMonth = (e, cards) => (e.date ? billMonth(cards && cards[e.card], e.date) : e.month);
+/**
+ * Cartão de crédito sem dias de fechamento/vencimento: o app pergunta, a cada compra avulsa,
+ * em qual mês ela é cobrada. Pix/dinheiro e cartões marcados como "sem fatura" nunca perguntam.
+ */
+export const needsBillQuestion = (card) => !!card && card.key !== 'pix' && card.credit !== false && !card.closingDay;
+
+/**
+ * Mês em que o avulso é pago: o escolhido na hora (billMonth do lançamento), senão o
+ * calculado pela fatura do cartão; sem data, o mês informado (ex.: água e luz).
+ */
+export const expenseMonth = (e, cards) => (e.date ? (e.billMonth || billMonth(cards && cards[e.card], e.date)) : e.month);
 export const expenseInMonth = (e, m, cards) => expenseMonth(e, cards) === m;
 
 // ---------- Lançamentos repetidos ----------

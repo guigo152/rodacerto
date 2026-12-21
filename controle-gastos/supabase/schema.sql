@@ -350,3 +350,5 @@ grant execute on function public.shortcut_new_key() to authenticated;
 -- ============================================================
 alter table public.cards add column if not exists closing_day smallint check (closing_day between 1 and 31);
 alter table public.cards add column if not exists due_day smallint check (due_day between 1 and 31);
+alter table public.expenses add column if not exists bill_month text check (bill_month ~ '^\d{4}-(0[1-9]|1[0-2])$');
+alter table public.cards add column if not exists credit boolean;

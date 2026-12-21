@@ -54,8 +54,8 @@ export async function converse(sb: any, opts: { owner: string; text: string; sta
   const { data: profile } = await sb.from('profiles').select('status').eq('user_id', owner).maybeSingle();
   if (!profile || profile.status !== 'ativo') return 'Sua conta está bloqueada. Fale com o administrador.';
 
-  const { data: cardRows } = await sb.from('cards').select('key,name,position,closing_day,due_day').eq('owner', owner).eq('archived', false).order('position');
-  const cards = (cardRows ?? []).map((c: any) => ({ key: c.key, name: c.name, closingDay: c.closing_day, dueDay: c.due_day }));
+  const { data: cardRows } = await sb.from('cards').select('key,name,position,closing_day,due_day,credit').eq('owner', owner).eq('archived', false).order('position');
+  const cards = (cardRows ?? []).map((c: any) => ({ key: c.key, name: c.name, closingDay: c.closing_day, dueDay: c.due_day, credit: c.credit }));
   const fresh = state.pending_at && Date.now() - new Date(state.pending_at).getTime() < PENDING_MINUTES * 60_000;
   const existing = await loadExisting(sb, owner);
   const res = handleMessage({ text, cards, pending: fresh ? state.pending : null, now: brNow(), voice, existing });
