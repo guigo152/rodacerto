@@ -97,28 +97,92 @@ const SECTIONS = [
 const allCards = () => [...(store.data.cards || [])].sort((a, b) => (a.position || 0) - (b.position || 0) || a.name.localeCompare(b.name));
 const activeCards = () => allCards().filter((c) => !c.archived);
 const LEGACY_CARD_NAMES = { sicredi: 'Sicredi', amazon: 'Amazon', bb: 'Banco do Brasil', pix: 'Pix/dinheiro' };
+// Bancos conhecidos: [padrão no nome, sigla (reserva), cor de fundo, cor da sigla, logo em icons/banks/]
+// Logo: 'nome' = símbolo sobre fundo branco; 'nome:cheio' = já traz o próprio fundo; 'nome:escuro' = símbolo claro sobre a cor do banco.
 const BANKS = [
-  [/nubank|\bnu\b/, 'Nu', '#820AD1', '#fff'],
-  [/sicredi/, 'Si', '#3FA110', '#fff'],
-  [/sicoob/, 'Sc', '#003641', '#C9D200'],
-  [/amazon/, 'a', '#232F3E', '#FF9900'],
-  [/banco do brasil|\bbb\b|ourocard/, 'BB', '#FCEA10', '#0038A8'],
-  [/itau/, 'it', '#EC7000', '#fff'],
-  [/santander/, 'S', '#EC0000', '#fff'],
-  [/bradesco/, 'B', '#CC092F', '#fff'],
-  [/inter\b|banco inter/, 'in', '#FF7A00', '#fff'],
-  [/\bc6\b/, 'C6', '#1F1F1F', '#fff'],
-  [/caixa/, 'CX', '#005CA9', '#fff'],
-  [/picpay/, 'PP', '#21C25E', '#fff'],
-  [/mercado ?pago/, 'MP', '#00B1EA', '#fff'],
-  [/pagbank|pagseguro/, 'PB', '#1BB99A', '#fff'],
-  [/\bxp\b/, 'XP', '#111', '#FFD400'],
-  [/btg/, 'BTG', '#0B2B5C', '#fff'],
+  [/nubank|\bnu\b/, 'Nu', '#820AD1', '#fff', 'nubank:cheio'],
+  [/sulcredi/, 'Su', '#1B7A3E', '#fff', 'sulcredi'],
+  [/sicredi/, 'Si', '#3FA110', '#fff', 'sicredi'],
+  [/sicoob/, 'Sc', '#003641', '#C9D200', 'sicoob'],
+  [/banco da amazonia|\bbasa\b/, 'BA', '#00873E', '#fff', 'basa'],
+  [/amazon(?!ia)/, 'a', '#232F3E', '#FF9900'],
+  [/banco do brasil|\bbb\b|ourocard/, 'BB', '#FCEA10', '#0038A8', 'bb:cheio'],
+  [/itau/, 'it', '#EC7000', '#fff', 'itau:cheio'],
+  [/santander/, 'S', '#EC0000', '#fff', 'santander:cheio'],
+  [/bradesco/, 'B', '#CC092F', '#fff', 'bradesco:cheio'],
+  [/\binter\b/, 'in', '#FF7A00', '#fff', 'inter'],
+  [/\bc6\b/, 'C6', '#1F1F1F', '#fff', 'c6:escuro'],
+  [/caixa|\bcef\b/, 'CX', '#005CA9', '#fff', 'caixa'],
+  [/picpay/, 'PP', '#21C25E', '#fff', 'picpay'],
+  [/mercado ?pago/, 'MP', '#00B1EA', '#fff', 'mercadopago'],
+  [/pagbank|pagseguro/, 'PB', '#1BB99A', '#fff', 'pagbank'],
+  [/\bxp\b/, 'XP', '#111', '#FFD400', 'xp:cheio'],
+  [/btg/, 'BTG', '#0B2B5C', '#fff', 'btg'],
   [/neon/, 'Ne', '#00A5F0', '#fff'],
-  [/next/, 'nx', '#00E064', '#0A0A0A'],
-  [/original/, 'Or', '#00A857', '#fff'],
+  [/\bnext\b/, 'nx', '#00E064', '#0A0A0A'],
+  [/original/, 'Or', '#00A857', '#fff', 'original'],
+  [/banco pan|\bpan\b/, 'Pa', '#00AFFF', '#fff', 'pan:cheio'],
+  [/\bbv\b|votorantim/, 'BV', '#1C3B8C', '#fff'],
+  [/banrisul/, 'Br', '#0055A4', '#fff', 'banrisul'],
+  [/safra/, 'Sf', '#0C2340', '#fff', 'safra'],
+  [/cresol/, 'Cr', '#F18A00', '#fff', 'cresol'],
+  [/unicred/, 'Uc', '#00513A', '#fff', 'unicred:cheio'],
+  [/uniprime/, 'Up', '#0B3A6E', '#fff', 'uniprime'],
+  [/stone/, 'St', '#00A868', '#fff', 'stone'],
+  [/\bbmg\b/, 'BMG', '#FF6B00', '#fff', 'bmg'],
+  [/\bbrb\b|banco de brasilia/, 'BRB', '#0A3D91', '#fff', 'brb'],
+  [/mercantil/, 'M+', '#1A2BD6', '#fff', 'mercantil'],
+  [/daycoval/, 'D', '#0B1E4B', '#fff', 'daycoval:cheio'],
+  [/sofisa/, 'So', '#00A88E', '#fff', 'sofisa'],
+  [/banese/, 'Bn', '#0D7A3A', '#fff', 'banese:cheio'],
+  [/banestes/, 'Bt', '#0071BC', '#fff', 'banestes'],
+  [/banpara/, 'Bp', '#E2231A', '#fff', 'banpara:cheio'],
+  [/banco do nordeste|\bbnb\b/, 'BNB', '#A6192E', '#fff', 'bnb'],
+  [/\bcora\b/, 'Co', '#FE3E6D', '#fff', 'cora:cheio'],
+  [/\befi\b|gerencianet/, 'Ef', '#F37021', '#fff', 'efi'],
+  [/infinite ?pay/, 'IP', '#111', '#C6F432', 'infinitepay'],
+  [/iugu/, 'iu', '#111', '#fff', 'iugu'],
+  [/ailos/, 'Ai', '#0E4F6E', '#fff', 'ailos:cheio'],
+  [/asaas/, 'As', '#0030B9', '#fff', 'asaas'],
+  [/bk ?bank/, 'BK', '#1D1A4D', '#fff', 'bkbank'],
+  [/bnp|paribas/, 'BNP', '#00915A', '#fff', 'bnp:cheio'],
+  [/banco abc|abc brasil/, 'ABC', '#1A1A1A', '#fff', 'abc'],
+  [/arbi/, 'Ar', '#0F5E5A', '#fff', 'arbi'],
+  [/\bbs2\b/, 'BS2', '#3B3BE0', '#fff', 'bs2'],
+  [/\bpine\b/, 'Pi', '#6E1E3A', '#fff', 'pine'],
+  [/rendimento/, 'Re', '#1B2A6B', '#fff', 'rendimento'],
+  [/banco industrial|\bbib\b/, 'BIB', '#0A2A6B', '#fff', 'bib:cheio'],
+  [/topazio/, 'To', '#3CC3C3', '#fff', 'topazio'],
+  [/tribanco|banco triangulo/, 'Tr', '#22B573', '#fff'],
+  [/bank of america/, 'BoA', '#012169', '#fff', 'bofa'],
+  [/capitual/, 'Cp', '#7B3FE4', '#fff', 'capitual'],
+  [/conta simples/, 'CS', '#22C55E', '#fff', 'contasimples'],
+  [/contbank/, 'Cb', '#111', '#fff', 'contbank'],
+  [/credisis/, 'Cd', '#0E8A3E', '#fff', 'credisis'],
+  [/\bdock\b/, 'Dk', '#22D3EE', '#0A0A0A', 'dock'],
+  [/grafeno/, 'Gf', '#F59E0B', '#fff', 'grafeno'],
+  [/ip4y/, 'I4', '#12C2B4', '#fff', 'ip4y'],
+  [/lets ?bank/, 'LB', '#F472B6', '#fff', 'letsbank'],
+  [/linker/, 'Lk', '#FF6B57', '#fff', 'linker'],
+  [/mufg/, 'MU', '#E60012', '#fff', 'mufg'],
+  [/modo ?bank/, 'Mb', '#4F5BFF', '#fff', 'modobank'],
+  [/multiplo/, 'Mt', '#14B8A6', '#fff', 'multiplo'],
+  [/omie/, 'Om', '#00C9E6', '#fff', 'omie'],
+  [/\bomni\b/, 'On', '#E35205', '#fff', 'omni'],
+  [/orion ?pay/, 'Op', '#F97316', '#fff', 'orionpay'],
+  [/quality/, 'Q', '#6B21A8', '#fff', 'quality'],
+  [/recarga ?pay/, 'RP', '#1E3A8A', '#fff', 'recargapay'],
+  [/sisprime/, 'Sp', '#0B3A6E', '#fff', 'sisprime'],
+  [/squid/, 'Sq', '#E11D48', '#fff', 'squid'],
+  [/star ?bank/, 'SB', '#2563EB', '#fff', 'starbank'],
+  [/transfeera|transfera/, 'Tf', '#00A88E', '#fff', 'transfeera'],
+  [/zemo/, 'Z', '#0B1E4B', '#fff', 'zemo:escuro'],
+  [/almah/, 'Al', '#1E1B4B', '#fff', 'almah'],
+  [/banco paulista/, 'BP', '#1E293B', '#fff', 'paulista'],
+  [/magalu/, 'Mg', '#0086FF', '#fff'],
+  [/ifood/, 'iF', '#EA1D2C', '#fff'],
   [/porto/, 'PS', '#0047BB', '#fff'],
-  [/will/, 'W', '#FFDD00', '#1A1A1A'],
+  [/\bwill\b/, 'W', '#FFDD00', '#1A1A1A'],
   [/digio/, 'Dg', '#0047BB', '#fff'],
   [/renner/, 'R', '#E30613', '#fff'],
   [/riachuelo/, 'Ri', '#1A1A1A', '#fff'],
@@ -131,7 +195,7 @@ const PALETTE = ['#5B6CFF', '#E0457B', '#13A89E', '#F59E0B', '#8B5CF6', '#0EA5E9
 /** Cores e sigla do banco pelo nome do cartão (para cartões desconhecidos: iniciais + cor fixa). */
 function bankStyle(key, name) {
   const text = `${name || ''} ${key || ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  for (const [rx, abbr, bg, fg] of BANKS) if (rx.test(text)) return { abbr, bg, fg };
+  for (const [rx, abbr, bg, fg, logo] of BANKS) if (rx.test(text)) return { abbr, bg, fg, logo };
   const words = (name || key || '?').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ]/g, ' ')
     .split(/\s+/).filter((w) => w && !/^(cartao|de|do|da|banco|credito)$/i.test(w));
   const abbr = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || '?').slice(0, 2)).toUpperCase();
@@ -141,7 +205,14 @@ function bankStyle(key, name) {
 
 function bankBadge(key, { small = false } = {}) {
   const st = bankStyle(key, cardName(key));
-  return h('span', { class: `bank-badge ${small ? 'sm' : ''}`, style: `background:${st.bg};color:${st.fg}`, 'aria-hidden': 'true' }, st.abbr);
+  const cls = `bank-badge ${small ? 'sm' : ''}`;
+  const text = () => h('span', { class: cls, style: `background:${st.bg};color:${st.fg}`, 'aria-hidden': 'true' }, st.abbr);
+  if (!st.logo) return text();
+  const [file, mode = 'claro'] = st.logo.split(':');
+  const badge = h('span', { class: `${cls} logo ${mode}`, style: mode === 'escuro' ? `background:${st.bg}` : null, 'aria-hidden': 'true' });
+  // Se a imagem não carregar (ex.: primeira vez sem internet), volta para a sigla colorida.
+  badge.append(h('img', { src: `icons/banks/${file}.svg`, alt: '', decoding: 'async', onerror: () => badge.replaceWith(text()) }));
+  return badge;
 }
 
 function bankLabel(key, opts = {}) {
