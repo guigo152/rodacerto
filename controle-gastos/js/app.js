@@ -761,10 +761,10 @@ function fixedItem(f, m) {
       `${cardName(f.card)} · ${f.dueDay ? `vence dia ${f.dueDay}` : 'sem data'} · ${status}`),
     inMonth ? h('div', { class: 'row-actions' },
       h('button', {
-        class: `btn small ${isPaid ? 'ok' : ''}`,
+        class: `btn small brand-pill ${isPaid ? 'done' : ''}`,
         onclick: () => togglePaid(f, m),
       }, isPaid ? `✓ Pago em ${monthLabel(m, { short: true })}` : `Marcar pago em ${monthLabel(m, { short: true })}`),
-      h('button', { class: 'btn small', onclick: () => openEdit('fixedBills', f) }, 'Editar')) : null);
+      h('button', { class: 'btn small brand-pill', onclick: () => openEdit('fixedBills', f) }, 'Editar')) : null);
 }
 
 async function togglePaid(f, m) {
