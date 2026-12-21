@@ -6,7 +6,7 @@
 // Sem acesso a banco ou rede: quem chama (index.ts) grava e envia.
 
 import { parsePhrase, matchCard, fold } from '../../../js/parser.js';
-import { CATEGORIES, currentMonth, monthLabel, dateLabel, billMonth, findDuplicate, needsBillQuestion, addMonths, today as todayIso } from '../../../js/calc.js';
+import { CATEGORIES, currentMonth, monthLabel, dateLabel, findDuplicate, isCardPayment, addMonths } from '../../../js/calc.js';
 
 const brl = (cents) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const pad = (s) => ` ${fold(String(s)).replace(/[^a-z0-9,. ]/g, ' ').replace(/\s+/g, ' ').trim()} `;
@@ -58,7 +58,8 @@ function question(ask, p, cards, voice = false) {
       case 'description': return `O que foi esse gasto de ${brl(p.amountCents)}?`;
       case 'installments': return 'Em quantas parcelas?';
       case 'confirmDup': return 'Quer lançar mesmo assim? Diga sim ou não.';
-      case 'bill': { const [a, b] = billOptions(p); return `Essa compra vai ser cobrada na fatura de ${MONTHS_FULL[a]} ou de ${MONTHS_FULL[b]}?`; }
+      case 'bill': { const [a, b] = billOptions(p); return `No crédito, cai em ${MONTHS_FULL[a]} ou em ${MONTHS_FULL[b]}?`; }
+      case 'pay': { const [a, b] = billOptions(p); return `Foi no débito ou no crédito? Se foi no crédito, diga o mês em que cai: ${MONTHS_FULL[a]} ou ${MONTHS_FULL[b]}?`; }
       case 'card': return `${p.type === 'fixo' ? 'Paga com o quê' : 'Em qual cartão'}? ${listOu(cards.map((c) => say(c.name)))}?`;
       case 'category': return 'Qual a categoria? Por exemplo: mercado, alimentação, contas, transporte, lazer ou outros?';
       default: return '';
@@ -69,7 +70,8 @@ function question(ask, p, cards, voice = false) {
     case 'description': return `O que foi esse gasto de ${brl(p.amountCents)}? (ex.: mercado, farmácia)`;
     case 'installments': return 'Em quantas parcelas? (ex.: 10)';
     case 'confirmDup': return 'Quer lançar mesmo assim? Responda *sim* ou *não*.';
-    case 'bill': { const [a, b] = billOptions(p); return `Essa compra no cartão vai ser cobrada em qual mês? Responda *${MONTHS_FULL[a]}* (mês da compra) ou *${MONTHS_FULL[b]}* (próximo mês).`; }
+    case 'bill': { const [a, b] = billOptions(p); return `No crédito, em qual mês cai? Responda *${MONTHS_FULL[a]}* (mês da compra) ou *${MONTHS_FULL[b]}* (próximo mês).`; }
+    case 'pay': { const [a, b] = billOptions(p); return `Foi no *débito* ou no *crédito*?\nSe foi crédito, responda o mês em que cai: *${MONTHS_FULL[a]}* (mês da compra) ou *${MONTHS_FULL[b]}* (próximo mês).`; }
     case 'card': return [`${p.type === 'fixo' ? 'Paga com o quê' : 'Em qual cartão'}? Responda o número ou o nome:`,
       ...cards.map((c, i) => `${i + 1}. ${c.name}`)].join('\n');
     case 'category': return ['Qual a categoria? Responda o número ou o nome:',
@@ -126,6 +128,13 @@ function answer(ask, text, p, cards) {
     p.card = key;
     return true;
   }
+  if (ask === 'pay') {
+    const t = fold(text);
+    if (/\bdebito\b/.test(t)) { p.payDebit = true; return true; }
+    if (answer('bill', text, p, cards)) return true; // "janeiro", "crédito janeiro", "próximo"
+    if (/\bcredito\b/.test(t)) { p.payCredit = true; return true; } // pergunta o mês em seguida
+    return false;
+  }
   if (ask === 'bill') {
     const t = fold(text);
     const m0 = p.date.slice(0, 7);
@@ -152,17 +161,15 @@ function answer(ask, text, p, cards) {
 }
 
 /** Converte a frase interpretada no registro a gravar. */
-export function toRecord(p, now, cards = []) {
+export function toRecord(p, now) {
   const base = { description: p.description, category: p.category, card: p.card };
-  const cardObj = cards.find((c) => c.key === p.card);
   if (p.type === 'parcelado') {
     const n = p.installments;
     const v = p.amountCents;
     const amounts = p.amountKind === 'parcela'
       ? { installmentCents: v, totalCents: v * n }
       : { installmentCents: Math.round(v / n), totalCents: v };
-    // Compra nova no cartão: a 1ª parcela vem na fatura (comprou em dezembro, paga em janeiro)
-    const firstMonth = !p.currentInstallment && cardObj && cardObj.closingDay ? billMonth(cardObj, todayIso(now)) : p.firstMonth;
+    const firstMonth = p.firstMonth;
     return { kind: 'installments', item: { ...base, ...amounts, totalInstallments: n, firstMonth, settled: false, settledMonth: null } };
   }
   if (p.type === 'fixo') {
@@ -182,8 +189,9 @@ export function describeRecord({ kind, item }, cards, voice = false) {
       return `Lancei o parcelado ${item.description}: ${item.totalInstallments} vezes de ${brl(item.installmentCents)}, total de ${brl(item.totalCents)}, no ${card}, começando em ${spokenMonth(item.firstMonth)}.`;
     }
     if (kind === 'fixedBills') return `Lancei o gasto fixo ${item.description}: ${brl(item.amountCents)} por mês, no ${card}.`;
-    const bill = item.date ? (item.billMonth || (cardObj && cardObj.closingDay ? billMonth(cardObj, item.date) : null)) : null;
-    const billTxt = bill && bill !== item.date.slice(0, 7) ? `, na fatura de ${spokenMonth(bill)}` : '';
+    const billTxt = item.billMonth
+      ? `, no crédito${item.billMonth !== item.date.slice(0, 7) ? `, contando em ${spokenMonth(item.billMonth)}` : ''}`
+      : item.date && isCardPayment(cardObj) ? ', no débito' : '';
     return `Lancei ${item.description}: ${brl(item.amountCents)}, no ${card}, categoria ${item.category}, ${item.date ? `em ${spokenDate(item.date)}` : `sem data, em ${spokenMonth(item.month)}`}${billTxt}.`;
   }
   if (kind === 'installments') {
@@ -194,9 +202,9 @@ export function describeRecord({ kind, item }, cards, voice = false) {
   if (kind === 'fixedBills') {
     return `✅ Gasto fixo: *${item.description}* — ${brl(item.amountCents)} por mês\n${card} · ${item.category}${item.dueDay ? ` · vence dia ${item.dueDay}` : ''}`;
   }
-  const bill = item.date ? (item.billMonth || (cardObj && cardObj.closingDay ? billMonth(cardObj, item.date) : null)) : null;
   const when = (item.date ? dateLabel(item.date) : `sem data (${monthLabel(item.month, { short: true })})`) +
-    (bill && bill !== item.date.slice(0, 7) ? ` · fatura ${monthLabel(bill, { short: true })}` : '');
+    (item.billMonth ? ` · crédito${item.billMonth !== item.date.slice(0, 7) ? ` · conta em ${monthLabel(item.billMonth, { short: true })}` : ''}`
+      : item.date && isCardPayment(cardObj) ? ' · débito' : '');
   return `✅ Lançado: *${item.description}* — ${brl(item.amountCents)}\n${card} · ${item.category} · ${when}`;
 }
 
@@ -243,10 +251,15 @@ export function handleMessage({ text, cards, pending, now, voice = false, existi
     return { reply: question(missing[0], p, cards, voice), pending: { p, ask: missing[0] } };
   }
   const cardObj = cards.find((c) => c.key === p.card);
-  if (p.type === 'avulso' && !p.noDate && !p.billMonth && needsBillQuestion(cardObj)) {
-    return { reply: question('bill', p, cards, voice), pending: { p, ask: 'bill' } };
+  if (p.type === 'avulso' && !p.noDate && !p.billMonth && !p.payDebit && isCardPayment(cardObj)) {
+    // Débito: mês da compra. Crédito: sempre pergunta o mês em que cai.
+    const debitDefault = cardObj.credit === false && !p.payCredit;
+    if (!debitDefault) {
+      const ask = p.payCredit ? 'bill' : 'pay';
+      return { reply: question(ask, p, cards, voice), pending: { p, ask } };
+    }
   }
-  const rec = toRecord(p, now, cards);
+  const rec = toRecord(p, now);
   const dup = !p.dupOk && existing ? findDuplicate(rec.kind, rec.item, existing) : null;
   if (dup) {
     const what = describeExisting(rec.kind, dup, cards, voice);
@@ -277,5 +290,6 @@ function parse(text, cards, now) {
   // Sem cartão dito na frase, "no débito"/"dinheiro" etc. já são tratados pelo matchCard.
   return { type: p.type, description: p.description, amountCents: p.amountCents, amountKind: p.amountKind,
     installments: p.installments, currentInstallment: p.currentInstallment, firstMonth: p.firstMonth, card: p.card, category: p.category,
-    date: p.date, dueDay: p.dueDay, noDate: noDate && p.type === 'avulso' };
+    date: p.date, dueDay: p.dueDay, noDate: noDate && p.type === 'avulso',
+    payDebit: /\bdebito\b/.test(fold(t)), payCredit: /\bcredito\b/.test(fold(t)) };
 }

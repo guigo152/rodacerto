@@ -159,14 +159,17 @@ avisa se parecer repetido e aceita "desfazer".
 
 Publicar: `supabase functions deploy atalho --no-verify-jwt`.
 
-## Fatura do cartão
+## Cartão: débito ou crédito
 
-Em **Menu → Meus cartões → Fatura**, escolha **Crédito** ou **Débito / sem fatura**. No crédito,
-informe (opcional) o dia de fechamento e o de vencimento. Sem os dias, o app **pergunta ao salvar**
-cada compra avulsa se ela é cobrada no mês da compra ou no próximo (a Siri e o WhatsApp também).
-Com os dias, a compra passa a contar sozinha no mês em que a fatura é paga (ex.: comprou em dezembro depois do fechamento →
-janeiro). Cartões sem fatura (Pix, dinheiro, débito) contam no mês da compra. Compras
-parceladas novas começam na fatura certa.
+No gasto avulso com data pago num cartão (qualquer um, menos Pix/dinheiro), o formulário mostra
+**Débito | Crédito**. A data guardada é sempre a **data real da compra** (para conferir no banco).
+- **Débito:** conta no mês da compra.
+- **Crédito:** ao salvar, o app sempre pergunta se a compra cai no **mês da compra** ou no
+  **próximo mês** — e ela passa a contar nos gastos do mês escolhido.
+
+Em **Menu → Meus cartões → Débito/Crédito** você escolhe qual opção já vem marcada em cada cartão.
+A Siri e o WhatsApp perguntam o mesmo ("Foi no débito ou no crédito? Se foi crédito, dezembro
+ou janeiro?"), a não ser que a frase já diga, ex.: "mercado 50 no nubank no débito".
 
 ## Lançamentos repetidos
 

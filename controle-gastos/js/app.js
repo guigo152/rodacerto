@@ -1,7 +1,7 @@
 import {
   CATEGORIES, addMonths, centsToInput, currentMonth, dateLabel, fmtBRL as brl,
   installmentInMonth, installmentRemaining, installmentStatus, lastMonthOf, monthDiff, monthLabel,
-  monthSummary, parseBRL, today, upcoming, fixedInMonth, incomeFor, billMonth, cardIndex, findDuplicate, expenseMonth, needsBillQuestion,
+  monthSummary, parseBRL, today, upcoming, fixedInMonth, incomeFor, cardIndex, findDuplicate, isCardPayment,
 } from './calc.js';
 import { parsePhrase } from './parser.js';
 import { Store } from './store.js';
@@ -619,10 +619,11 @@ function entryRow(r) {
   } else if (r.kind === 'parcela') {
     sub = [`parcela ${r.number}/${it.totalInstallments}`, ` · termina ${monthLabel(lastMonthOf(it), { short: true })}`];
   } else {
-    const bill = it.date ? expenseMonth(it, cardIndex(store.data.cards)) : null;
-    sub = [it.date ? dateLabel(it.date) : 'sem data',
-      bill && bill !== it.date.slice(0, 7) ? ` · fatura ${monthLabel(bill, { short: true })}` : '',
-      it.category ? ` · ${it.category}` : ''];
+    const onCard = it.date && isCardPayment(cardIndex(store.data.cards)[it.card]);
+    const pay = it.billMonth
+      ? ` · crédito${it.billMonth !== it.date.slice(0, 7) ? ` · fatura ${monthLabel(it.billMonth, { short: true })}` : ''}`
+      : onCard ? ' · débito' : '';
+    sub = [it.date ? dateLabel(it.date) : 'sem data', pay, it.category ? ` · ${it.category}` : ''];
   }
   return h('tr', { class: 'entry', onclick: () => openEdit(r.kind === 'fixo' ? 'fixedBills' : r.kind === 'parcela' ? 'installments' : 'expenses', it) },
     h('td', {}, h('div', { class: 'desc' }, it.description), h('div', { class: 'sub' }, sub)),
@@ -934,6 +935,8 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
   }, '+ Novo cartão');
   const fields = [];
   const get = {};
+  let paySel = null;
+  let payWrap = null;
 
   fields.push(field('Descrição', desc));
 
@@ -945,20 +948,32 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
     const dateWrap = field('Data', date);
     const monthWrap = field('Mês', month, 'Para contas sem dia certo, como água e luz.');
     const dateSel = segmented('has-date', [['date', 'Com data'], ['nodate', 'Sem data']], noDate ? 'nodate' : 'date', (v) => {
-      dateWrap.hidden = v !== 'date'; monthWrap.hidden = v === 'date';
+      dateWrap.hidden = v !== 'date'; monthWrap.hidden = v === 'date'; updatePay();
     });
     dateWrap.hidden = noDate; monthWrap.hidden = !noDate;
-    const billHint = h('span', { class: 'hint bill-hint' });
-    const updateBill = () => {
+    // Cartão: débito conta no mês da compra; crédito pergunta, ao salvar, o mês da cobrança
+    const c0 = cardIndex(store.data.cards)[initial.card];
+    const initPay = existing ? (existing.billMonth ? 'credito' : 'debito') : (c0 && c0.credit === false ? 'debito' : 'credito');
+    paySel = segmented('pay', [['debito', 'Débito'], ['credito', 'Crédito']], initPay, () => updatePay());
+    const payHint = h('span', { class: 'hint bill-hint' });
+    payWrap = h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Pagamento no cartão'), paySel, payHint);
+    function updatePay() {
+      if (!payWrap) return;
       const c = cardOf();
-      const bill = c && c.closingDay && date.value ? billMonth(c, date.value) : null;
-      billHint.textContent = bill && bill !== date.value.slice(0, 7) ? `Cai na fatura de ${monthLabel(bill)}.`
-        : !bill && date.value && needsBillQuestion(c) ? 'Ao salvar, você escolhe em qual fatura cai.' : '';
-    };
-    date.addEventListener('input', updateBill);
-    onCard(updateBill);
-    dateWrap.append(billHint);
-    updateBill();
+      payWrap.hidden = !(isCardPayment(c) && dateSel.dataset.value === 'date');
+      payHint.textContent = paySel.dataset.value === 'credito'
+        ? 'Ao salvar, você escolhe se cai no mês da compra ou no próximo.'
+        : 'Conta no mês da compra.';
+    }
+    onCard(() => {
+      const c = cardOf();
+      if (!existing && c) {
+        const want = c.credit === false ? 'debito' : 'credito';
+        paySel.querySelector(`button[data-value="${want}"]`)?.click();
+      }
+      updatePay();
+    });
+    updatePay();
     fields.push(field('Valor (R$)', amount), field('Quando', dateSel), dateWrap, monthWrap);
     get.values = () => {
       const has = dateSel.dataset.value === 'date';
@@ -1006,15 +1021,6 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
       field('Mês da 1ª parcela', first),
       field(`Compra já em andamento? Parcela de ${monthLabel(state.month, { short: true })}`, current, 'Preencha e o mês da 1ª parcela é calculado sozinho.'),
       preview);
-    // Compra nova no cartão: a 1ª parcela vem na fatura (ex.: comprou em dezembro, paga em janeiro)
-    const autoFirst = () => {
-      if (firstTouched) return;
-      const c = cardOf();
-      first.value = c && c.closingDay ? billMonth(c, today()) : (initial.firstMonth || state.month);
-      syncCurrent(); updatePreview();
-    };
-    onCard(autoFirst);
-    autoFirst();
     syncCurrent(); updatePreview();
     get.values = () => {
       const c = compute();
@@ -1038,7 +1044,7 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
   }
 
   fields.push(field(kind === 'fixedBills' ? 'Forma de pagamento' : 'Cartão', h('div', { class: 'card-pick' }, card, addCardBtn)),
-    field('Categoria', cat));
+    payWrap, field('Categoria', cat));
 
   const submit = h('button', { class: 'btn primary block', type: 'submit' }, submitLabel);
   const form = h('form', {
@@ -1065,16 +1071,17 @@ function entryForm(kind, initial = {}, { existing = null, submitLabel = 'Salvar'
       if (dup && !confirm(`Parece repetido. Já existe:\n\n${describeEntry(kind, dup)}\n\nSalvar mesmo assim?`)) return;
       if (kind === 'expenses') {
         const c = cardOf();
-        if (item.date && needsBillQuestion(c)) {
+        if (item.date && isCardPayment(c) && paySel.dataset.value === 'credito') {
+          // Crédito: sempre pergunta (só não repete ao editar sem mudar data/cartão)
           const same = existing && existing.date === item.date && existing.card === item.card && existing.billMonth;
           if (same) item.billMonth = existing.billMonth;
           else {
             const m0 = item.date.slice(0, 7);
             const m1 = addMonths(m0, 1);
-            const pick = await askChoice('Em qual fatura cai?', `Compra no ${c.name} em ${dateLabel(item.date)}.`, [
+            const pick = await askChoice('Crédito: em qual mês cai?', `Compra no ${c.name} em ${dateLabel(item.date)}. A data da compra fica guardada como está.`, [
               [m0, `${monthLabel(m0)} · mês da compra`],
               [m1, `${monthLabel(m1)} · próximo mês`],
-            ], 'Dica: em Meus cartões → Fatura, informe o fechamento e o app calcula sozinho.');
+            ]);
             if (!pick) return;
             item.billMonth = pick;
           }
@@ -1255,12 +1262,10 @@ function cardsView() {
       const n = used(c.key);
       return h('div', { class: 'item' },
         h('div', { class: 'item-head' }, h('strong', {}, bankLabel(c.key)), h('span', { class: 'muted small' }, n ? `${n} lançamento${n === 1 ? '' : 's'}` : 'sem uso')),
-        h('div', { class: 'sub' }, c.closingDay
-          ? `Crédito: fecha dia ${c.closingDay}, vence dia ${c.dueDay}`
-          : needsBillQuestion(c) ? 'Crédito: pergunta a fatura a cada compra avulsa'
-            : 'Sem fatura: conta no mês da compra (Pix, dinheiro, débito)'),
+        h('div', { class: 'sub' }, !isCardPayment(c) ? 'Conta no mês da compra'
+          : c.credit === false ? 'Padrão ao lançar: débito' : 'Padrão ao lançar: crédito (pergunta o mês)'),
         h('div', { class: 'row-actions' },
-          h('button', { class: 'btn small', onclick: () => openBillSettings(c) }, 'Fatura'),
+          isCardPayment(c) ? h('button', { class: 'btn small', onclick: () => openCardType(c) }, 'Débito/Crédito') : null,
           h('button', {
             class: 'btn small',
             onclick: async () => {
@@ -1291,45 +1296,20 @@ function cardsView() {
   return wrap;
 }
 
-/** Tipo do cartão (crédito ou sem fatura) e, se quiser, os dias de fechamento e vencimento. */
-function openBillSettings(c) {
-  const err = h('p', { class: 'form-error', hidden: true });
-  const closing = h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 31, placeholder: 'ex.: 25', value: c.closingDay || '' });
-  const due = h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 31, placeholder: 'ex.: 5', value: c.dueDay || '' });
-  const example = h('p', { class: 'muted small' });
-  const fields = h('div', {},
-    h('p', { class: 'muted small' }, 'Opcional. Com os dias, o app calcula sozinho em qual fatura cada compra cai. Sem eles, ele pergunta na hora de salvar.'),
-    field('Fecha no dia', closing, 'Compras a partir deste dia vão para a fatura seguinte.'),
-    field('Vence no dia', due, 'Dia de pagar a fatura.'),
-    example);
-  const isCredit = c.credit === true || !!c.closingDay || (c.credit == null && c.key !== 'pix');
-  const mode = segmented('bill-mode', [['credit', 'Crédito'], ['none', 'Débito / sem fatura']], isCredit ? 'credit' : 'none', (v) => { fields.hidden = v !== 'credit'; });
-  fields.hidden = !isCredit;
-  const updateExample = () => {
-    const cd = Number(closing.value); const dd = Number(due.value);
-    if (!(cd >= 1 && cd <= 31 && dd >= 1 && dd <= 31)) { example.textContent = ''; return; }
-    const t = today();
-    example.textContent = `Ex.: uma compra hoje (${dateLabel(t)}) será paga na fatura de ${monthLabel(billMonth({ closingDay: cd, dueDay: dd }, t))}.`;
-  };
-  closing.addEventListener('input', updateExample); due.addEventListener('input', updateExample); updateExample();
+/** Qual opção (débito ou crédito) já vem marcada ao lançar uma compra neste cartão. */
+function openCardType(c) {
+  const mode = segmented('card-type', [['debito', 'Débito'], ['credito', 'Crédito']], c.credit === false ? 'debito' : 'credito');
   const form = h('form', {
     class: 'entry-form',
     onsubmit: async (ev) => {
       ev.preventDefault();
-      let patch = { credit: false, closingDay: null, dueDay: null };
-      if (mode.dataset.value === 'credit') {
-        const cd = closing.value.trim() ? Number(closing.value) : null;
-        const dd = due.value.trim() ? Number(due.value) : null;
-        const ok = (d) => d >= 1 && d <= 31;
-        if ((cd == null) !== (dd == null) || (cd != null && (!ok(cd) || !ok(dd)))) {
-          err.textContent = 'Informe os dois dias (entre 1 e 31) ou deixe os dois em branco.'; err.hidden = false; return;
-        }
-        patch = { credit: true, closingDay: cd, dueDay: dd };
-      }
-      try { await store.update('cards', c.id, patch); closeSheet(); toast('Cartão salvo. Os meses foram recalculados.'); } catch (e) { err.textContent = e.message; err.hidden = false; }
+      try { await store.update('cards', c.id, { credit: mode.dataset.value === 'credito', closingDay: null, dueDay: null }); closeSheet(); toast('Cartão salvo.'); }
+      catch (e) { toast(e.message, 'error'); }
     },
-  }, field('Tipo', mode), fields, err, h('button', { class: 'btn primary block', type: 'submit' }, 'Salvar'));
-  openSheet(`Fatura · ${c.name}`, form);
+  }, field('Já vem marcado ao lançar', mode),
+  h('p', { class: 'muted small' }, 'Você sempre pode trocar na hora do lançamento. No crédito, o app pergunta se a compra cai no mês dela ou no próximo.'),
+  h('button', { class: 'btn primary block', type: 'submit' }, 'Salvar'));
+  openSheet(`${c.name}`, form);
 }
 
 // ---------- Admin ----------
