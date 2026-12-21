@@ -176,3 +176,9 @@ ou janeiro?"), a não ser que a frase já diga, ex.: "mercado 50 no nubank no d�
 Ao salvar (app, Siri ou WhatsApp), se já existir um lançamento igual — mesma descrição e valor
 no mesmo mês, mesmo valor/data/cartão, mesma compra parcelada ou o mesmo gasto fixo — o app
 avisa e pergunta se quer salvar mesmo assim.
+
+## Símbolos dos bancos
+
+Ao cadastrar um cartão, o app reconhece o banco pelo nome (ex.: "Sicredi", "Itaú", "Nubank", "Banco do Brasil", "C6", "Cora"...) e mostra o símbolo dele. São cerca de 75 bancos e instituições. Para um banco que o app não conhece, aparece a sigla colorida.
+
+Os arquivos ficam em `icons/banks/` e vêm da coleção pública [Tgentil/Bancos-em-SVG](https://github.com/Tgentil/Bancos-em-SVG), reduzidos com svgo. As marcas pertencem aos respectivos bancos e só são usadas para identificar o cartão.
