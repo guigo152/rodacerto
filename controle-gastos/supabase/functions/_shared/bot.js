@@ -6,7 +6,7 @@
 // Sem acesso a banco ou rede: quem chama (index.ts) grava e envia.
 
 import { parsePhrase, matchCard, fold } from '../../../js/parser.js';
-import { CATEGORIES, currentMonth, monthLabel, dateLabel, billMonth, findDuplicate, today as todayIso } from '../../../js/calc.js';
+import { CATEGORIES, currentMonth, monthLabel, dateLabel, billMonth, findDuplicate, needsBillQuestion, addMonths, today as todayIso } from '../../../js/calc.js';
 
 const brl = (cents) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const pad = (s) => ` ${fold(String(s)).replace(/[^a-z0-9,. ]/g, ' ').replace(/\s+/g, ' ').trim()} `;
@@ -33,6 +33,12 @@ const MONTHS_FULL = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
 const spokenDate = (iso) => { const [, m, d] = iso.split('-').map(Number); return `${d} de ${MONTHS_FULL[m - 1]}`; };
 const spokenMonth = (ym) => { const [y, m] = ym.split('-').map(Number); return `${MONTHS_FULL[m - 1]} de ${y}`; };
 
+/** Índices (0-11) do mês da compra e do seguinte. */
+function billOptions(p) {
+  const m0 = p.date.slice(0, 7);
+  return [Number(m0.slice(5)) - 1, Number(addMonths(m0, 1).slice(5)) - 1];
+}
+
 const ASK_ORDER = ['amount', 'description', 'installments', 'card', 'category'];
 
 function missingOf(p) {
@@ -52,6 +58,7 @@ function question(ask, p, cards, voice = false) {
       case 'description': return `O que foi esse gasto de ${brl(p.amountCents)}?`;
       case 'installments': return 'Em quantas parcelas?';
       case 'confirmDup': return 'Quer lançar mesmo assim? Diga sim ou não.';
+      case 'bill': { const [a, b] = billOptions(p); return `Essa compra vai ser cobrada na fatura de ${MONTHS_FULL[a]} ou de ${MONTHS_FULL[b]}?`; }
       case 'card': return `${p.type === 'fixo' ? 'Paga com o quê' : 'Em qual cartão'}? ${listOu(cards.map((c) => say(c.name)))}?`;
       case 'category': return 'Qual a categoria? Por exemplo: mercado, alimentação, contas, transporte, lazer ou outros?';
       default: return '';
@@ -62,6 +69,7 @@ function question(ask, p, cards, voice = false) {
     case 'description': return `O que foi esse gasto de ${brl(p.amountCents)}? (ex.: mercado, farmácia)`;
     case 'installments': return 'Em quantas parcelas? (ex.: 10)';
     case 'confirmDup': return 'Quer lançar mesmo assim? Responda *sim* ou *não*.';
+    case 'bill': { const [a, b] = billOptions(p); return `Essa compra no cartão vai ser cobrada em qual mês? Responda *${MONTHS_FULL[a]}* (mês da compra) ou *${MONTHS_FULL[b]}* (próximo mês).`; }
     case 'card': return [`${p.type === 'fixo' ? 'Paga com o quê' : 'Em qual cartão'}? Responda o número ou o nome:`,
       ...cards.map((c, i) => `${i + 1}. ${c.name}`)].join('\n');
     case 'category': return ['Qual a categoria? Responda o número ou o nome:',
@@ -118,6 +126,17 @@ function answer(ask, text, p, cards) {
     p.card = key;
     return true;
   }
+  if (ask === 'bill') {
+    const t = fold(text);
+    const m0 = p.date.slice(0, 7);
+    const m1 = addMonths(m0, 1);
+    const [a, b] = billOptions(p);
+    const n0 = fold(MONTHS_FULL[a]); const n1 = fold(MONTHS_FULL[b]);
+    if (t.includes(n1) || /\b(proxim[oa]|seguinte|que vem|depois|2)\b/.test(t)) p.billMonth = m1;
+    else if (t.includes(n0) || /\b(atual|este|esse|mesmo|deste|desse|agora|1)\b/.test(t)) p.billMonth = m0;
+    else return false;
+    return true;
+  }
   if (ask === 'confirmDup') {
     if (!/^(sim|s|pode|pode sim|lanca|lancar|lanca sim|confirmo|confirma|isso|claro|ok|quero)$/.test(fold(text).replace(/[!.]+$/, '').trim())) return false;
     p.dupOk = true;
@@ -149,7 +168,7 @@ export function toRecord(p, now, cards = []) {
   if (p.type === 'fixo') {
     return { kind: 'fixedBills', item: { ...base, amountCents: p.amountCents, dueDay: p.dueDay || null, startMonth: currentMonth(now), endedMonth: null, active: true, paidMonths: [] } };
   }
-  return { kind: 'expenses', item: { ...base, amountCents: p.amountCents, date: p.noDate ? null : p.date, month: p.noDate ? currentMonth(now) : null } };
+  return { kind: 'expenses', item: { ...base, amountCents: p.amountCents, date: p.noDate ? null : p.date, month: p.noDate ? currentMonth(now) : null, billMonth: p.noDate ? null : (p.billMonth || null) } };
 }
 
 /** Texto de confirmação para o que foi gravado. */
@@ -163,7 +182,7 @@ export function describeRecord({ kind, item }, cards, voice = false) {
       return `Lancei o parcelado ${item.description}: ${item.totalInstallments} vezes de ${brl(item.installmentCents)}, total de ${brl(item.totalCents)}, no ${card}, começando em ${spokenMonth(item.firstMonth)}.`;
     }
     if (kind === 'fixedBills') return `Lancei o gasto fixo ${item.description}: ${brl(item.amountCents)} por mês, no ${card}.`;
-    const bill = item.date && cardObj && cardObj.closingDay ? billMonth(cardObj, item.date) : null;
+    const bill = item.date ? (item.billMonth || (cardObj && cardObj.closingDay ? billMonth(cardObj, item.date) : null)) : null;
     const billTxt = bill && bill !== item.date.slice(0, 7) ? `, na fatura de ${spokenMonth(bill)}` : '';
     return `Lancei ${item.description}: ${brl(item.amountCents)}, no ${card}, categoria ${item.category}, ${item.date ? `em ${spokenDate(item.date)}` : `sem data, em ${spokenMonth(item.month)}`}${billTxt}.`;
   }
@@ -175,7 +194,7 @@ export function describeRecord({ kind, item }, cards, voice = false) {
   if (kind === 'fixedBills') {
     return `✅ Gasto fixo: *${item.description}* — ${brl(item.amountCents)} por mês\n${card} · ${item.category}${item.dueDay ? ` · vence dia ${item.dueDay}` : ''}`;
   }
-  const bill = item.date && cardObj && cardObj.closingDay ? billMonth(cardObj, item.date) : null;
+  const bill = item.date ? (item.billMonth || (cardObj && cardObj.closingDay ? billMonth(cardObj, item.date) : null)) : null;
   const when = (item.date ? dateLabel(item.date) : `sem data (${monthLabel(item.month, { short: true })})`) +
     (bill && bill !== item.date.slice(0, 7) ? ` · fatura ${monthLabel(bill, { short: true })}` : '');
   return `✅ Lançado: *${item.description}* — ${brl(item.amountCents)}\n${card} · ${item.category} · ${when}`;
@@ -222,6 +241,10 @@ export function handleMessage({ text, cards, pending, now, voice = false, existi
   if (missing.length) {
     if (missing[0] === 'card' && !cards.length) return { reply: 'Você ainda não tem cartões cadastrados. Abra o app, Menu, Meus cartões.', pending: null };
     return { reply: question(missing[0], p, cards, voice), pending: { p, ask: missing[0] } };
+  }
+  const cardObj = cards.find((c) => c.key === p.card);
+  if (p.type === 'avulso' && !p.noDate && !p.billMonth && needsBillQuestion(cardObj)) {
+    return { reply: question('bill', p, cards, voice), pending: { p, ask: 'bill' } };
   }
   const rec = toRecord(p, now, cards);
   const dup = !p.dupOk && existing ? findDuplicate(rec.kind, rec.item, existing) : null;

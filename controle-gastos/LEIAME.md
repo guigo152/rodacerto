@@ -161,8 +161,10 @@ Publicar: `supabase functions deploy atalho --no-verify-jwt`.
 
 ## Fatura do cartão
 
-Em **Menu → Meus cartões → Fatura**, informe o dia de fechamento e o de vencimento. A compra
-passa a contar no mês em que a fatura é paga (ex.: comprou em dezembro depois do fechamento →
+Em **Menu → Meus cartões → Fatura**, escolha **Crédito** ou **Débito / sem fatura**. No crédito,
+informe (opcional) o dia de fechamento e o de vencimento. Sem os dias, o app **pergunta ao salvar**
+cada compra avulsa se ela é cobrada no mês da compra ou no próximo (a Siri e o WhatsApp também).
+Com os dias, a compra passa a contar sozinha no mês em que a fatura é paga (ex.: comprou em dezembro depois do fechamento →
 janeiro). Cartões sem fatura (Pix, dinheiro, débito) contam no mês da compra. Compras
 parceladas novas começam na fatura certa.
 

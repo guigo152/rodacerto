@@ -312,3 +312,8 @@ a.btn:not(.primary) { color: var(--text); }
 .steps li { margin: 6px 0; }
 .steps ul { margin: 4px 0; padding-left: 18px; }
 .bill-hint { color: var(--brand); }
+.choice-backdrop { position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.choice-box { width: min(92vw, 380px); background: var(--card); color: var(--text); border-radius: 16px; padding: 18px 16px 12px; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+.choice-box h3 { margin: 0 0 4px; font-size: 18px; }
+.choice-box .btn.block { margin-top: 10px; }
+.btn.link { background: transparent; border-color: transparent; color: var(--muted); }
