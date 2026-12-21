@@ -318,10 +318,13 @@ a.btn:not(.primary) { color: var(--text); }
 .choice-box .btn.block { margin-top: 10px; }
 .btn.link { background: transparent; border-color: transparent; color: var(--muted); }
 .group-row.link { cursor: pointer; }
-.group-link, .h2-link { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 2px; color: inherit; font: inherit; -webkit-tap-highlight-color: transparent; }
-.group-link svg, .h2-link svg { width: 18px; height: 18px; color: var(--brand); flex: none; }
-.h2-link svg { width: 22px; height: 22px; }
-.group-row.link:active th, .h2-link:active { opacity: .6; }
+.group-link, .h2-link { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; -webkit-tap-highlight-color: transparent;
+  background: var(--brand); color: var(--on-brand); border-radius: 999px; font-weight: 700; box-shadow: 0 4px 12px rgba(15,118,110,.35); }
+.group-link { padding: 5px 8px 5px 12px; font-size: 14px; }
+.h2-link { padding: 6px 10px 6px 14px; font-size: 16px; }
+.group-link .count, .h2-link .count { color: inherit; opacity: .8; font-weight: 600; }
+.group-link svg, .h2-link svg { width: 16px; height: 16px; color: inherit; flex: none; }
+.group-link:active, .h2-link:active { transform: scale(.96); }
 /* Botões no estilo do "+" (cor da marca, arredondados, com sombra) */
 .btn.brand-pill { background: var(--brand); color: var(--on-brand); border: 0; border-radius: 999px; padding: 8px 14px; font-weight: 700; box-shadow: 0 4px 12px rgba(15,118,110,.35); }
 .btn.brand-pill:active { transform: scale(.96); }
