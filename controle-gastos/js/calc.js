@@ -138,34 +138,16 @@ export function fixedInMonth(f, m) {
 /** Cartões por chave, para achar o fechamento/vencimento da fatura. */
 export const cardIndex = (cards) => Object.fromEntries((cards || []).map((c) => [c.key, c]));
 
-/**
- * Mês em que uma compra feita em `dateIso` é PAGA.
- * Cartão com fatura (closingDay/dueDay): compra antes do dia do fechamento entra na fatura
- * que fecha neste mês; no dia do fechamento ou depois, na do mês seguinte. A fatura vence
- * no mesmo mês do fechamento se o vencimento for depois dele (ex.: fecha 3, vence 10), ou
- * no mês seguinte (ex.: fecha 25, vence 5).
- * Sem fatura (Pix, dinheiro, débito): o próprio mês da compra.
- */
-export function billMonth(card, dateIso) {
-  const m = dateIso.slice(0, 7);
-  if (!card || !card.closingDay) return m;
-  const day = Number(dateIso.slice(8, 10));
-  const closing = day < card.closingDay ? m : addMonths(m, 1);
-  return card.dueDay && card.dueDay > card.closingDay ? closing : addMonths(closing, 1);
-}
+/** Pagamento num cartão (não Pix/dinheiro): o lançamento avulso escolhe débito ou crédito. */
+export const isCardPayment = (card) => !!card && card.key !== 'pix';
 
 /**
- * Cartão de crédito sem dias de fechamento/vencimento: o app pergunta, a cada compra avulsa,
- * em qual mês ela é cobrada. Pix/dinheiro e cartões marcados como "sem fatura" nunca perguntam.
+ * Mês em que o avulso conta nos gastos. A data é sempre a da compra (para conferir no banco);
+ * no crédito, o mês escolhido na hora (billMonth: o da compra ou o seguinte).
+ * Sem data: o mês informado (ex.: água e luz).
  */
-export const needsBillQuestion = (card) => !!card && card.key !== 'pix' && card.credit !== false && !card.closingDay;
-
-/**
- * Mês em que o avulso é pago: o escolhido na hora (billMonth do lançamento), senão o
- * calculado pela fatura do cartão; sem data, o mês informado (ex.: água e luz).
- */
-export const expenseMonth = (e, cards) => (e.date ? (e.billMonth || billMonth(cards && cards[e.card], e.date)) : e.month);
-export const expenseInMonth = (e, m, cards) => expenseMonth(e, cards) === m;
+export const expenseMonth = (e) => (e.date ? (e.billMonth || e.date.slice(0, 7)) : e.month);
+export const expenseInMonth = (e, m) => expenseMonth(e) === m;
 
 // ---------- Lançamentos repetidos ----------
 
@@ -222,9 +204,8 @@ export function monthSummary(data, m, person = null) {
   }
   inst.sort((a, b) => a.item.description.localeCompare(b.item.description));
 
-  const cards = cardIndex(data.cards);
   const avulsos = data.expenses
-    .filter((e) => expenseInMonth(e, m, cards) && personMatches(e.person, person))
+    .filter((e) => expenseInMonth(e, m) && personMatches(e.person, person))
     .map((e) => ({ kind: 'avulso', item: e, amount: e.amountCents }))
     .sort((a, b) => (b.item.date || '').localeCompare(a.item.date || ''));
 
@@ -265,7 +246,6 @@ export function incomeFor(incomes, m) {
 /** Fixos, parcelas e faturas de cartão já comprometidos nos próximos `count` meses após `from`. */
 export function upcoming(data, from, count = 6, person = null) {
   const rows = [];
-  const cards = cardIndex(data.cards);
   for (let k = 1; k <= count; k++) {
     const m = addMonths(from, k);
     const fixed = data.fixedBills
@@ -280,7 +260,7 @@ export function upcoming(data, from, count = 6, person = null) {
     }
     // compras no cartão feitas antes, mas que caem na fatura deste mês
     const avulso = data.expenses
-      .filter((e) => expenseInMonth(e, m, cards) && personMatches(e.person, person))
+      .filter((e) => expenseInMonth(e, m) && personMatches(e.person, person))
       .reduce((s, e) => s + e.amountCents, 0);
     rows.push({ month: m, fixed, inst, instCount, avulso, total: fixed + inst + avulso });
   }

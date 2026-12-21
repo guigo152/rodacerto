@@ -317,3 +317,8 @@ a.btn:not(.primary) { color: var(--text); }
 .choice-box h3 { margin: 0 0 4px; font-size: 18px; }
 .choice-box .btn.block { margin-top: 10px; }
 .btn.link { background: transparent; border-color: transparent; color: var(--muted); }
+.group-row.link { cursor: pointer; }
+.group-link, .h2-link { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 2px; color: inherit; font: inherit; -webkit-tap-highlight-color: transparent; }
+.group-link svg, .h2-link svg { width: 18px; height: 18px; color: var(--brand); flex: none; }
+.h2-link svg { width: 22px; height: 22px; }
+.group-row.link:active th, .h2-link:active { opacity: .6; }
