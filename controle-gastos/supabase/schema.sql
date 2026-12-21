@@ -310,3 +310,43 @@ begin
 end $$;
 revoke all on function public.whatsapp_link(text, text) from public, anon, authenticated;
 grant execute on function public.whatsapp_link(text, text) to service_role;
+
+-- ============================================================
+-- Siri / Atalhos (função supabase/functions/atalho)
+-- ============================================================
+create table if not exists public.shortcut_keys (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  key_hash text not null unique,
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz,
+  pending jsonb,
+  pending_at timestamptz,
+  last_kind text,
+  last_id uuid
+);
+alter table public.shortcut_keys enable row level security;
+drop policy if exists shortcut_keys_select on public.shortcut_keys;
+create policy shortcut_keys_select on public.shortcut_keys for select to authenticated using (user_id = auth.uid());
+drop policy if exists shortcut_keys_delete on public.shortcut_keys;
+create policy shortcut_keys_delete on public.shortcut_keys for delete to authenticated using (user_id = auth.uid());
+
+-- Cria (ou troca) a chave do atalho; a anterior para de funcionar na hora
+create or replace function public.shortcut_new_key() returns text
+language plpgsql security definer set search_path = public, extensions as $$
+declare k text;
+begin
+  if auth.uid() is null or not public.is_active() then raise exception 'Conta sem acesso.'; end if;
+  k := 'cg_' || encode(gen_random_bytes(24), 'hex');
+  insert into shortcut_keys (user_id, key_hash) values (auth.uid(), encode(digest(k, 'sha256'), 'hex'))
+  on conflict (user_id) do update set key_hash = excluded.key_hash, created_at = now(), last_used_at = null,
+    pending = null, pending_at = null, last_kind = null, last_id = null;
+  return k;
+end $$;
+revoke all on function public.shortcut_new_key() from public, anon;
+grant execute on function public.shortcut_new_key() to authenticated;
+
+-- ============================================================
+-- Fatura do cartão
+-- ============================================================
+alter table public.cards add column if not exists closing_day smallint check (closing_day between 1 and 31);
+alter table public.cards add column if not exists due_day smallint check (due_day between 1 and 31);

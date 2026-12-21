@@ -18,7 +18,7 @@ const FIELDS = {
     'category', 'card', 'settled', 'settledMonth'],
   fixedBills: ['description', 'amountCents', 'category', 'card', 'dueDay', 'startMonth',
     'endedMonth', 'active', 'paidMonths'],
-  cards: ['key', 'name', 'archived', 'position'],
+  cards: ['key', 'name', 'archived', 'position', 'closingDay', 'dueDay'],
   incomes: ['month', 'amountCents', 'recurring'],
 };
 
@@ -166,6 +166,26 @@ export class Store {
 
   async whatsappUnlink() {
     const { error } = await this.sb.from('whatsapp_links').delete().eq('user_id', this.uid);
+    if (error) throw new Error(friendlyError(error));
+  }
+
+  // ---------- Siri / Atalhos ----------
+
+  async shortcutStatus() {
+    const { data, error } = await this.sb.from('shortcut_keys').select('created_at, last_used_at').maybeSingle();
+    if (error) throw new Error(friendlyError(error));
+    return data ? { createdAt: data.created_at, lastUsedAt: data.last_used_at } : null;
+  }
+
+  /** Cria (ou troca) a chave pessoal do atalho; a anterior para de funcionar. */
+  async shortcutNewKey() {
+    const { data, error } = await this.sb.rpc('shortcut_new_key');
+    if (error) throw new Error(friendlyError(error));
+    return data;
+  }
+
+  async shortcutDelete() {
+    const { error } = await this.sb.from('shortcut_keys').delete().eq('user_id', this.uid);
     if (error) throw new Error(friendlyError(error));
   }
 

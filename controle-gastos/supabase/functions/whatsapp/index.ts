@@ -12,25 +12,11 @@
 // SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY já existem em toda Edge Function.
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { handleMessage } from './bot.js';
+import { converse } from '../_shared/engine.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
 const GRAPH = `https://graph.facebook.com/${env('WA_GRAPH_VERSION') || 'v23.0'}`;
 const sb = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
-
-const TABLE: Record<string, string> = { expenses: 'expenses', installments: 'installments', fixedBills: 'fixed_bills' };
-const PENDING_MINUTES = 30;
-const toSnake = (k: string) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
-const snakeRow = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [toSnake(k), v]));
-
-/** Data e hora de Brasília (a função roda em UTC). */
-function brNow(): Date {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-  }).formatToParts(new Date());
-  const g = (t: string) => Number(parts.find((p) => p.type === t)?.value);
-  return new Date(g('year'), g('month') - 1, g('day'), g('hour') % 24, g('minute'));
-}
 
 // ---------- Segurança: só aceita mensagens assinadas pela Meta ----------
 
@@ -95,36 +81,8 @@ async function processMessage(m: Msg) {
   if (!link) {
     return send(from, 'Olá! Este número ainda não está conectado a uma conta.\n\nAbra o app Controle de Gastos → Ajustes ⚙️ → *Conectar WhatsApp* e me mande o código que aparecer.');
   }
-  const owner = link.user_id as string;
-  const { data: profile } = await sb.from('profiles').select('name,status').eq('user_id', owner).maybeSingle();
-  if (!profile || profile.status !== 'ativo') return send(from, 'Sua conta está bloqueada. Fale com o administrador.');
-
-  const { data: cards } = await sb.from('cards').select('key,name,position').eq('owner', owner).eq('archived', false).order('position');
-  const fresh = link.pending_at && Date.now() - new Date(link.pending_at).getTime() < PENDING_MINUTES * 60_000;
-  const pending = fresh ? link.pending : null;
-
-  const res = handleMessage({ text, cards: cards ?? [], pending, now: brNow() });
-
-  if (res.undo) {
-    let reply = 'Não há lançamento recente para desfazer.';
-    if (link.last_kind && link.last_id && TABLE[link.last_kind]) {
-      const { data: gone } = await sb.from(TABLE[link.last_kind]).delete().eq('id', link.last_id).eq('owner', owner).select('description');
-      if (gone && gone.length) reply = `🗑️ Apaguei: *${gone[0].description}*`;
-    }
-    await sb.from('whatsapp_links').update({ pending: null, pending_at: null, last_kind: null, last_id: null }).eq('user_id', owner);
-    return send(from, reply);
-  }
-
-  if (res.save) {
-    const row = { ...snakeRow(res.save.item), owner };
-    const { data: saved, error } = await sb.from(TABLE[res.save.kind]).insert(row).select('id').single();
-    if (error) { console.error(error); return send(from, 'Não consegui salvar agora. Tente de novo em instantes.'); }
-    await sb.from('whatsapp_links').update({ pending: null, pending_at: null, last_kind: res.save.kind, last_id: saved.id }).eq('user_id', owner);
-    return send(from, res.reply);
-  }
-
-  await sb.from('whatsapp_links').update({ pending: res.pending, pending_at: res.pending ? new Date().toISOString() : null }).eq('user_id', owner);
-  return send(from, res.reply);
+  const answer = await converse(sb, { owner: link.user_id, text, stateTable: 'whatsapp_links', state: link });
+  return send(from, answer);
 }
 
 Deno.serve(async (req) => {

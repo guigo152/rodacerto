@@ -1,7 +1,7 @@
 // Service worker: o app abre na hora com os arquivos já salvos no aparelho e, ao mesmo
 // tempo, confere no servidor se há versão nova. Se houver, ela é baixada em segundo plano
 // e o app mostra "Nova versão do app — Atualizar" (ou ela já entra na próxima abertura).
-const CACHE = 'controle-gastos-v9';
+const CACHE = 'controle-gastos-v10';
 const SHELL = [
   './', './index.html', './styles.css', './config.js', './manifest.webmanifest',
   './vendor/supabase.js', './js/app.js', './js/calc.js', './js/parser.js', './js/store.js',

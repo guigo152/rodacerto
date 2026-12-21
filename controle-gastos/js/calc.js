@@ -135,8 +135,61 @@ export function fixedInMonth(f, m) {
   return f.startMonth <= m && (!f.endedMonth || m < f.endedMonth);
 }
 
-/** Avulso conta no mês da data; sem data, no mês informado (ex.: água e luz). */
-export const expenseInMonth = (e, m) => (e.date ? e.date.slice(0, 7) : e.month) === m;
+/** Cartões por chave, para achar o fechamento/vencimento da fatura. */
+export const cardIndex = (cards) => Object.fromEntries((cards || []).map((c) => [c.key, c]));
+
+/**
+ * Mês em que uma compra feita em `dateIso` é PAGA.
+ * Cartão com fatura (closingDay/dueDay): compra antes do dia do fechamento entra na fatura
+ * que fecha neste mês; no dia do fechamento ou depois, na do mês seguinte. A fatura vence
+ * no mesmo mês do fechamento se o vencimento for depois dele (ex.: fecha 3, vence 10), ou
+ * no mês seguinte (ex.: fecha 25, vence 5).
+ * Sem fatura (Pix, dinheiro, débito): o próprio mês da compra.
+ */
+export function billMonth(card, dateIso) {
+  const m = dateIso.slice(0, 7);
+  if (!card || !card.closingDay) return m;
+  const day = Number(dateIso.slice(8, 10));
+  const closing = day < card.closingDay ? m : addMonths(m, 1);
+  return card.dueDay && card.dueDay > card.closingDay ? closing : addMonths(closing, 1);
+}
+
+/** Mês em que o avulso é pago (ver billMonth); sem data, o mês informado (ex.: água e luz). */
+export const expenseMonth = (e, cards) => (e.date ? billMonth(cards && cards[e.card], e.date) : e.month);
+export const expenseInMonth = (e, m, cards) => expenseMonth(e, cards) === m;
+
+// ---------- Lançamentos repetidos ----------
+
+const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * Procura um lançamento já existente que pareça o mesmo que `item`.
+ * Avulso: mesma descrição + valor no mesmo mês, ou mesmo valor + data + cartão.
+ * Parcelado: mesma descrição + nº de parcelas + valor (total ou da parcela).
+ * Fixo ativo: mesma descrição, ou mesmo valor + cartão + vencimento.
+ */
+export function findDuplicate(kind, item, data, excludeId = null) {
+  const same = (a, b) => norm(a) && norm(a) === norm(b);
+  const list = (data && data[kind]) || [];
+  if (kind === 'expenses') {
+    const ym = (e) => (e.date ? e.date.slice(0, 7) : e.month);
+    return list.find((e) => e.id !== excludeId && e.amountCents === item.amountCents && (
+      (same(e.description, item.description) && ym(e) === ym(item)) ||
+      (item.date && e.date === item.date && e.card === item.card))) || null;
+  }
+  if (kind === 'installments') {
+    return list.find((i) => i.id !== excludeId && !i.settled && same(i.description, item.description) &&
+      i.totalInstallments === item.totalInstallments &&
+      (i.totalCents === item.totalCents || i.installmentCents === item.installmentCents)) || null;
+  }
+  if (kind === 'fixedBills') {
+    return list.find((f) => f.id !== excludeId && !f.endedMonth && (
+      same(f.description, item.description) ||
+      (f.amountCents === item.amountCents && f.card === item.card && f.dueDay && f.dueDay === item.dueDay))) || null;
+  }
+  return null;
+}
 
 function personMatches(itemPerson, filter) {
   return !filter || itemPerson === filter;
@@ -160,8 +213,9 @@ export function monthSummary(data, m, person = null) {
   }
   inst.sort((a, b) => a.item.description.localeCompare(b.item.description));
 
+  const cards = cardIndex(data.cards);
   const avulsos = data.expenses
-    .filter((e) => expenseInMonth(e, m) && personMatches(e.person, person))
+    .filter((e) => expenseInMonth(e, m, cards) && personMatches(e.person, person))
     .map((e) => ({ kind: 'avulso', item: e, amount: e.amountCents }))
     .sort((a, b) => (b.item.date || '').localeCompare(a.item.date || ''));
 
@@ -199,9 +253,10 @@ export function incomeFor(incomes, m) {
   return prev ? { amountCents: prev.amountCents, own: false, record: prev } : null;
 }
 
-/** Fixos e parcelas já comprometidos nos próximos `count` meses após `from`. */
+/** Fixos, parcelas e faturas de cartão já comprometidos nos próximos `count` meses após `from`. */
 export function upcoming(data, from, count = 6, person = null) {
   const rows = [];
+  const cards = cardIndex(data.cards);
   for (let k = 1; k <= count; k++) {
     const m = addMonths(from, k);
     const fixed = data.fixedBills
@@ -214,7 +269,11 @@ export function upcoming(data, from, count = 6, person = null) {
       const hit = installmentInMonth(i, m);
       if (hit) { inst += hit.amount; instCount++; }
     }
-    rows.push({ month: m, fixed, inst, instCount, total: fixed + inst });
+    // compras no cartão feitas antes, mas que caem na fatura deste mês
+    const avulso = data.expenses
+      .filter((e) => expenseInMonth(e, m, cards) && personMatches(e.person, person))
+      .reduce((s, e) => s + e.amountCents, 0);
+    rows.push({ month: m, fixed, inst, instCount, avulso, total: fixed + inst + avulso });
   }
   return rows;
 }

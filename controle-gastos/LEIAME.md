@@ -146,4 +146,28 @@ número vinculado, grava e responde. O vínculo número ↔ conta é feito uma v
    do país). Com ele vazio, a seção WhatsApp fica escondida no app.
 
 Publicar a função (pela CLI do Supabase): `supabase functions deploy whatsapp --no-verify-jwt`
-(ela importa `js/parser.js` e `js/calc.js` do app).
+(ela usa `supabase/functions/_shared/` e importa `js/parser.js` e `js/calc.js` do app).
+
+## Lançar pela Siri (Atalhos do iPhone)
+
+Em **Ajustes → Siri e Atalhos → Configurar a Siri** cada pessoa cria a própria **chave**
+(o banco guarda só o hash) e monta o atalho "Lançar gasto" seguindo os passos mostrados no
+app: Pedir Entrada → Obter Conteúdo do URL (POST, formulário com `chave` e `texto`) →
+Mostrar Resultado. A função `supabase/functions/atalho` usa o mesmo robô do WhatsApp:
+entende a frase, pergunta o que faltar (basta chamar o atalho de novo e responder),
+avisa se parecer repetido e aceita "desfazer".
+
+Publicar: `supabase functions deploy atalho --no-verify-jwt`.
+
+## Fatura do cartão
+
+Em **Menu → Meus cartões → Fatura**, informe o dia de fechamento e o de vencimento. A compra
+passa a contar no mês em que a fatura é paga (ex.: comprou em dezembro depois do fechamento →
+janeiro). Cartões sem fatura (Pix, dinheiro, débito) contam no mês da compra. Compras
+parceladas novas começam na fatura certa.
+
+## Lançamentos repetidos
+
+Ao salvar (app, Siri ou WhatsApp), se já existir um lançamento igual — mesma descrição e valor
+no mesmo mês, mesmo valor/data/cartão, mesma compra parcelada ou o mesmo gasto fixo — o app
+avisa e pergunta se quer salvar mesmo assim.
