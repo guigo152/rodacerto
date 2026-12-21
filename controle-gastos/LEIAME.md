@@ -5,8 +5,8 @@ com visão em planilha e lançamento por voz.
 
 - Qualquer pessoa com o link cria a conta (e-mail e senha, ou Google) e já usa.
 - Cada conta vê **só os próprios lançamentos** (garantido no banco).
-- No cadastro pedimos nome, CPF (validado) e celular. Quem entra pelo Google
-  completa CPF e celular no primeiro acesso.
+- No cadastro pedimos só nome e celular (o CPF não é mais pedido nem guardado).
+  Quem entra pelo Google informa o celular no primeiro acesso.
 - Cada pessoa gerencia os próprios cartões em **⋮ > Meus cartões** (adicionar,
   renomear, remover). Remover não apaga o histórico do que já foi lançado nele.
 - Salário do mês (opcional): uma linha no total mostra quanto sobra; pode repetir

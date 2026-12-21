@@ -129,10 +129,10 @@ export class Store {
     return this.profile;
   }
 
-  /** Grava nome, CPF e telefone da própria conta (validados também no banco). */
-  async completeProfile(name, cpf, phone) {
+  /** Grava nome e telefone da própria conta (validados também no banco). */
+  async completeProfile(name, phone) {
     if (this.mode === 'local') return;
-    const { error } = await this.sb.rpc('complete_profile', { p_name: name, p_cpf: cpf, p_phone: phone });
+    const { error } = await this.sb.rpc('complete_profile', { p_name: name, p_phone: phone });
     if (error) throw new Error(friendlyError(error));
   }
 

@@ -352,3 +352,25 @@ alter table public.cards add column if not exists closing_day smallint check (cl
 alter table public.cards add column if not exists due_day smallint check (due_day between 1 and 31);
 alter table public.expenses add column if not exists bill_month text check (bill_month ~ '^\d{4}-(0[1-9]|1[0-2])$');
 alter table public.cards add column if not exists credit boolean;
+
+-- ---------- mig10: o CPF deixa de ser pedido e guardado ----------
+-- Apaga os CPFs já gravados (a coluna inteira some) e o cadastro passa a pedir só nome e celular.
+drop function if exists public.complete_profile(text, text, text);
+drop index if exists public.profiles_cpf_key;
+alter table public.profiles drop constraint if exists profiles_cpf_check;
+alter table public.profiles drop column if exists cpf;
+drop function if exists public.valid_cpf(text);
+
+create or replace function public.complete_profile(p_name text, p_phone text) returns void
+language plpgsql security definer set search_path = public as $$
+declare ph text := regexp_replace(coalesce(p_phone, ''), '\D', '', 'g');
+begin
+  if auth.uid() is null then raise exception 'Não autenticado.'; end if;
+  if ph !~ '^\d{10,11}$' then raise exception 'Telefone inválido: use DDD + número.'; end if;
+  update public.profiles
+     set phone = ph, name = coalesce(nullif(trim(p_name), ''), name)
+   where user_id = auth.uid();
+end;
+$$;
+revoke all on function public.complete_profile(text, text) from public, anon;
+grant execute on function public.complete_profile(text, text) to authenticated;

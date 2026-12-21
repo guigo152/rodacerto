@@ -47,15 +47,8 @@ function icon(name) {
 // Valores ocultos (olho): mostra "R$ •••••" até a pessoa tocar no olho
 const fmtBRL = (cents) => (state.hide ? 'R$ •••••' : brl(cents));
 
-// ---------- CPF e telefone ----------
+// ---------- Telefone ----------
 const onlyDigits = (v) => String(v || '').replace(/\D/g, '');
-function validCPF(v) {
-  const c = onlyDigits(v);
-  if (!/^\d{11}$/.test(c) || /^(\d)\1{10}$/.test(c)) return false;
-  const dv = (len) => { let s = 0; for (let i = 0; i < len; i++) s += Number(c[i]) * (len + 1 - i); const d = (s * 10) % 11; return d === 10 ? 0 : d; };
-  return dv(9) === Number(c[9]) && dv(10) === Number(c[10]);
-}
-const fmtCPF = (v) => { const c = onlyDigits(v).slice(0, 11); return c.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2'); };
 const fmtPhone = (v) => {
   const c = onlyDigits(v).slice(0, 11);
   if (c.length <= 2) return c.length ? `(${c}` : '';
@@ -254,7 +247,7 @@ async function boot() {
   ]);
   if (!profile || profile.status !== 'ativo') return renderBlocked(profile);
   state.me = profile;
-  if (store.mode === 'supabase' && (!profile.cpf || !profile.phone)) return renderCompleteProfile(profile);
+  if (store.mode === 'supabase' && !profile.phone) return renderCompleteProfile(profile);
   if (state.tab === 'admin' && profile.role !== 'admin') state.tab = 'resumo';
   if (loadError) {
     root.replaceChildren(h('div', { class: 'center' },
@@ -268,7 +261,7 @@ async function boot() {
   renderShell();
 }
 
-const usable = (p) => p && p.status === 'ativo' && (store.mode !== 'supabase' || (p.cpf && p.phone));
+const usable = (p) => p && p.status === 'ativo' && (store.mode !== 'supabase' || p.phone);
 
 function startLive() {
   if (booted) return;
@@ -309,9 +302,8 @@ function renderLogin(mode = 'login') {
   const signup = mode === 'signup';
   const err = h('p', { class: 'form-error', hidden: true });
   const name = h('input', { type: 'text', autocomplete: 'given-name', placeholder: 'como quer ser chamado', required: signup, autocapitalize: 'words' });
-  const cpf = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '000.000.000-00', required: signup });
   const phone = h('input', { type: 'tel', inputmode: 'tel', autocomplete: 'tel-national', placeholder: '(00) 00000-0000', required: signup });
-  maskInput(cpf, fmtCPF); maskInput(phone, fmtPhone);
+  maskInput(phone, fmtPhone);
   const email = h('input', { type: 'email', autocomplete: 'username', placeholder: 'seu e-mail', required: true, autocapitalize: 'off' });
   const pass = h('input', { type: 'password', autocomplete: signup ? 'new-password' : 'current-password', placeholder: signup ? 'crie uma senha (mín. 8)' : 'senha', required: true, minlength: signup ? 8 : null });
   const label = signup ? 'Criar conta e entrar' : 'Entrar';
@@ -330,16 +322,15 @@ function renderLogin(mode = 'login') {
       err.hidden = true;
       if (signup) {
         const problem = !name.value.trim() ? 'Informe o seu nome.'
-          : !validCPF(cpf.value) ? 'CPF inválido. Confira os números.'
-            : !/^\d{10,11}$/.test(onlyDigits(phone.value)) ? 'Telefone inválido: informe DDD + número.' : null;
+          : !/^\d{10,11}$/.test(onlyDigits(phone.value)) ? 'Telefone inválido: informe DDD + número.' : null;
         if (problem) { err.textContent = problem; err.hidden = false; return; }
       }
       btn.disabled = true; btn.textContent = 'Aguarde…';
       try {
         if (signup) {
           await store.signUp(email.value.trim(), pass.value, name.value.trim());
-          // Conta criada: grava CPF e telefone. Se falhar, a tela de completar cadastro aparece no boot.
-          await store.completeProfile(name.value.trim(), onlyDigits(cpf.value), onlyDigits(phone.value)).catch(() => {});
+          // Conta criada: grava o telefone. Se falhar, a tela de completar cadastro aparece no boot.
+          await store.completeProfile(name.value.trim(), onlyDigits(phone.value)).catch(() => {});
         } else await store.signIn(email.value.trim(), pass.value);
         applyTheme(localStorage.getItem('cg:theme') || 'auto');
 boot();
@@ -352,7 +343,6 @@ boot();
   store.mode === 'supabase' ? google : null,
   store.mode === 'supabase' ? h('div', { class: 'or' }, 'ou com e-mail') : null,
   signup ? h('label', {}, 'Seu nome', name) : null,
-  signup ? h('label', {}, 'CPF', cpf) : null,
   signup ? h('label', {}, 'Celular', phone) : null,
   h('label', {}, 'E-mail', email), h('label', {}, 'Senha', pass), err, btn,
   h('button', { type: 'button', class: 'btn block', onclick: () => renderLogin(signup ? 'login' : 'signup') },
@@ -360,13 +350,12 @@ boot();
   root.replaceChildren(h('div', { class: 'center' }, form));
 }
 
-/** Pede CPF e telefone de quem ainda não informou (ex.: entrou pelo Google). */
+/** Pede o telefone de quem ainda não informou (ex.: entrou pelo Google). */
 function renderCompleteProfile(profile, { onDone = boot, inSheet = false } = {}) {
   const err = h('p', { class: 'form-error', hidden: true });
   const name = h('input', { type: 'text', value: profile.name || '', autocomplete: 'given-name', autocapitalize: 'words' });
-  const cpf = h('input', { type: 'text', inputmode: 'numeric', placeholder: '000.000.000-00', value: fmtCPF(profile.cpf || '') });
   const phone = h('input', { type: 'tel', inputmode: 'tel', placeholder: '(00) 00000-0000', value: fmtPhone(profile.phone || '') });
-  maskInput(cpf, fmtCPF); maskInput(phone, fmtPhone);
+  maskInput(phone, fmtPhone);
   const btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Salvar');
   const form = h('form', {
     class: inSheet ? 'entry-form' : 'login card',
@@ -374,18 +363,16 @@ function renderCompleteProfile(profile, { onDone = boot, inSheet = false } = {})
       ev.preventDefault();
       err.hidden = true;
       const problem = !name.value.trim() ? 'Informe o seu nome.'
-        : !validCPF(cpf.value) ? 'CPF inválido. Confira os números.'
-          : !/^\d{10,11}$/.test(onlyDigits(phone.value)) ? 'Telefone inválido: informe DDD + número.' : null;
+        : !/^\d{10,11}$/.test(onlyDigits(phone.value)) ? 'Telefone inválido: informe DDD + número.' : null;
       if (problem) { err.textContent = problem; err.hidden = false; return; }
       btn.disabled = true;
-      try { await store.completeProfile(name.value.trim(), onlyDigits(cpf.value), onlyDigits(phone.value)); onDone(); }
+      try { await store.completeProfile(name.value.trim(), onlyDigits(phone.value)); onDone(); }
       catch (e) { err.textContent = e.message; err.hidden = false; btn.disabled = false; }
     },
   },
   inSheet ? null : h('h1', {}, 'Complete seu cadastro'),
-  inSheet ? null : h('p', { class: 'muted' }, 'Falta pouco: precisamos do seu CPF e celular.'),
+  inSheet ? null : h('p', { class: 'muted' }, 'Falta pouco: precisamos do seu celular.'),
   h('label', { class: inSheet ? 'field' : '' }, 'Seu nome', name),
-  h('label', { class: inSheet ? 'field' : '' }, 'CPF', cpf),
   h('label', { class: inSheet ? 'field' : '' }, 'Celular', phone), err, btn,
   inSheet ? null : h('button', { type: 'button', class: 'btn block', onclick: async () => { await store.signOut(); location.reload(); } }, 'Sair'));
   if (inSheet) return form;
@@ -1409,7 +1396,7 @@ function adminView() {
           h('div', { class: 'item-head' }, h('strong', {}, p.name || '(sem nome)'),
             h('span', { class: `pill ${blocked ? '' : 'ok'}` }, p.role === 'admin' ? 'admin' : blocked ? 'bloqueado' : 'ativo')),
           h('div', { class: 'sub' }, `${p.email || ''} · desde ${new Date(p.createdAt).toLocaleDateString('pt-BR')}`),
-          h('div', { class: 'sub' }, `Celular: ${p.phone ? fmtPhone(p.phone) : '—'} · CPF: ${p.cpf ? fmtCPF(p.cpf) : '—'}`),
+          h('div', { class: 'sub' }, `Celular: ${p.phone ? fmtPhone(p.phone) : '—'}`),
           isMe ? null : h('div', { class: 'row-actions' },
             h('button', {
               class: `btn small ${blocked ? 'ok' : 'danger'}`,
@@ -1463,8 +1450,7 @@ function openSettings() {
         h('div', {}, h('strong', {}, me.name), me.role === 'admin' ? h('div', { class: 'muted small' }, 'Administrador') : null)),
       store.mode === 'supabase' ? h('div', { class: 'kv' },
         h('span', {}, 'E-mail'), h('span', {}, me.email || '—'),
-        h('span', {}, 'Celular'), h('span', {}, me.phone ? fmtPhone(me.phone) : '—'),
-        h('span', {}, 'CPF'), h('span', {}, me.cpf ? `***.${fmtCPF(me.cpf).slice(4, 11)}-**` : '—')) : null,
+        h('span', {}, 'Celular'), h('span', {}, me.phone ? fmtPhone(me.phone) : '—')) : null,
       store.mode === 'supabase' ? h('div', { class: 'row-actions' }, h('button', {
         class: 'btn small',
         onclick: () => openSheet('Editar meus dados', renderCompleteProfile(state.me, {
